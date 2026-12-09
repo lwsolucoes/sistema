@@ -870,13 +870,24 @@ var LWCalc = (function () {
     if (!T.impostoSeletivo && aIs > 0) res.avisos.push('Imposto Seletivo informado, mas ele só passa a ser cobrado em 2027: considerado zero em ' + ano + '.');
 
     var simples = regime === 'simples_das' || regime === 'simples_fora';
-    var cbs = 0, ibs = 0, dCbs = 0, dIbs = 0, cCbs = 0, cIbs = 0, pis = 0, comp = 0, icms = 0, ipi = 0, das = 0, atual = 0;
+    // Ano de teste (2026): CBS e IBS só destacados nos documentos fiscais; quem cumpre as obrigações
+    // acessórias fica dispensado do recolhimento (Comunicado RFB do Ambiente de Produção Beta; Manual da
+    // Plataforma da CBS, mai/2026: sem documento de arrecadação para pagamento efetivo em 2026).
+    // Parâmetro "dispensaRecolhimento" em REFORMA_TRANSICAO; sem ele, vale para 2026.
+    var dispensa = T.dispensaRecolhimento !== undefined ? !!T.dispensaRecolhimento : ano === '2026';
+    var cbs = 0, ibs = 0, dCbs = 0, dIbs = 0, cCbs = 0, cIbs = 0, pis = 0, comp = 0, icms = 0, ipi = 0, das = 0, atual = 0, destaque = 0;
     if (!simples) {
       dCbs = fat * cbsAno; dIbs = fat * ibsAno; cCbs = baseCred * cbsAno; cIbs = baseCred * ibsAno;
       cbs = Math.max(0, dCbs - cCbs); ibs = Math.max(0, dIbs - cIbs);
       var pisCheio = regime === 'real' ? Math.max(0, (fat - insumos) * 0.0925) : fat * 0.0365;
       pis = pisCheio * T.pisCofins;
-      comp = T.compensaPisCofins ? Math.min(pis, cbs + ibs) : 0;
+      if (dispensa) {
+        destaque = cbs + ibs;
+        res.memoria.push('Ano de teste: CBS ' + brl(cbs) + ' e IBS ' + brl(ibs) + ' (débito − crédito) só destacados nos documentos fiscais, sem pagamento; PIS/COFINS recolhidos normalmente.');
+        res.avisos.push('Em ' + ano + ' a CBS e o IBS não são pagos por quem cumpre as obrigações acessórias (destaque nos documentos fiscais conforme as notas técnicas). Se a empresa não cumprir, a Receita pode cobrar o tributo; só então ele seria pago e compensado com PIS/COFINS.');
+        cbs = 0; ibs = 0;
+      }
+      comp = T.compensaPisCofins && !dispensa ? Math.min(pis, cbs + ibs) : 0;
       pis = Math.max(0, pis - comp);
       icms = fat * aIcms * T.icmsIss; ipi = fat * aIpi * T.ipi;
       atual = pisCheio + fat * aIcms + fat * aIpi;
@@ -900,8 +911,9 @@ var LWCalc = (function () {
     }
     var total = cbs + ibs + is + pis + icms + ipi + das;
     var dif = total - atual;
-    res.linhas.push({ rubrica: 'CBS (' + pct(cbsAno) + ')', detalhe: 'Débito ' + brl(dCbs) + ' − crédito ' + brl(cCbs), valor: r2(cbs) });
-    res.linhas.push({ rubrica: 'IBS (' + pct(ibsAno) + ')', detalhe: 'Débito ' + brl(dIbs) + ' − crédito ' + brl(cIbs), valor: r2(ibs) });
+    var sufixo = dispensa && !simples ? ' · só destaque, sem pagamento em ' + ano : '';
+    res.linhas.push({ rubrica: 'CBS (' + pct(cbsAno) + ')', detalhe: 'Débito ' + brl(dCbs) + ' − crédito ' + brl(cCbs) + sufixo, valor: r2(cbs) });
+    res.linhas.push({ rubrica: 'IBS (' + pct(ibsAno) + ')', detalhe: 'Débito ' + brl(dIbs) + ' − crédito ' + brl(cIbs) + sufixo, valor: r2(ibs) });
     if (!simples) {
       res.linhas.push({ rubrica: 'PIS/COFINS residual', detalhe: 'Fator ' + pct(T.pisCofins, 0) + (comp ? ' · compensado ' + brl(comp) : ''), valor: r2(pis) });
       res.linhas.push({ rubrica: 'ICMS/ISS residual', detalhe: pct(aIcms) + ' × fator ' + pct(T.icmsIss, 0), valor: r2(icms) });
@@ -914,12 +926,13 @@ var LWCalc = (function () {
       { rotulo: dif <= 0 ? 'Economia estimada' : 'Acréscimo estimado', valor: r2(Math.abs(dif)), tom: dif <= 0 ? 'ok' : 'bad' },
       { rotulo: 'Alíquota efetiva', texto: fat > 0 ? pct(total / fat) : '0,00%', tom: 'gold' }
     ];
-    res.nota = T.nota;
+    if (destaque > 0) res.resumo.push({ rotulo: 'CBS/IBS destacados (informativo)', valor: r2(destaque) });
+    res.nota = T.nota + (dispensa && !/sem pagamento/i.test(T.nota || '') ? ' Sem pagamento de CBS/IBS em ' + ano + ' para quem cumpre as obrigações acessórias.' : '');
     res.memoria.unshift('Alíquota de referência ' + pct(aliqRef) + ' dividida ' + sp[0] + ' (CBS) / ' + sp[1] + ' (IBS); redução do regime ' + pct(red, 0) +
       '. CBS ' + ano + ' = ' + (T.cbs.tipo === 'fixa' ? pct(T.cbs.valor) : pct(cbsCheia) + (T.cbs.reducaoPP ? ' − ' + pct(T.cbs.reducaoPP) : '')) + ' × (1 − redução) = ' + pct(cbsAno) +
       '; IBS ' + ano + ' = ' + (T.ibs.tipo === 'fixa' ? pct(T.ibs.valor) : pct(ibsCheia) + ' × ' + pct(T.ibs.fator, 0)) + ' × (1 − redução) = ' + pct(ibsAno) + '.');
     res.memoria.push('Créditos: (insumos ' + brl(insumos) + ' + despesas ' + brl(despesas) + ' + ativo ' + brl(ativo) + ') × ' + pct(pctCred, 0) + ' das compras com crédito = ' + brl(baseCred));
-    res.baseLegal = ['EC 132/2023 (ADCT, arts. 125 a 133)', 'LC 214/2025', 'LC 123/2006 e Res. CGSN 140/2018, 186/2026, 190/2026, 194/2026 e 196/2026 (Simples Nacional)'];
+    res.baseLegal = ['EC 132/2023 (ADCT, arts. 125 a 133)', 'LC 214/2025', 'RFB: Comunicado do Ambiente de Produção Beta (dez/2025) e Manual da Plataforma da CBS (mai/2026)', 'LC 123/2006 e Res. CGSN 140/2018, 186/2026, 190/2026, 194/2026 e 196/2026 (Simples Nacional)'];
     res.avisos.push('Alíquota de referência é estimativa enquanto não fixada por resolução do Senado.');
     return fecharAvisos(res);
   }
