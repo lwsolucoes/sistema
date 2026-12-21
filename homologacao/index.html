@@ -361,6 +361,7 @@ td select.inline-status{border:1px solid var(--line);border-radius:99px;padding:
   .cards td.actions{justify-content:flex-end;flex-wrap:wrap;padding-top:10px}
   .cards td.actions::before{display:none}
 }
+table.qsa td input{width:100%;min-width:0}
 [hidden]{display:none!important}
 /* Calculadoras e simuladores */
 .calc-split{grid-template-columns:minmax(300px,0.9fr) minmax(0,1.3fr)}
@@ -1293,7 +1294,7 @@ function envPartes(st) {
   var frase = st.canal === 'E-mail' && temArq ? 'seguem anexos os documentos abaixo:' : 'segue a relação dos documentos:';
   return {
     cliente: cli ? (cli.nomeFantasia || cli.razaoSocial) : '',
-    identificacao: cli ? 'Empresa: ' + cli.razaoSocial + (cli.cnpj ? ' — CNPJ ' + fmtCnpj(cli.cnpj) : '') : '',
+    identificacao: cli ? (cli.regime === 'PF' ? 'Cliente: ' + cli.razaoSocial + (cli.cpf ? ' — CPF ' + cli.cpf : '') : 'Empresa: ' + cli.razaoSocial + (cli.cnpj ? ' — CNPJ ' + fmtCnpj(cli.cnpj) : '')) : '',
     razao_social: cli ? cli.razaoSocial : '',
     cnpj: cli && cli.cnpj ? fmtCnpj(cli.cnpj) : '',
     competencia: envCompExtenso(st.competencia),
@@ -1718,11 +1719,19 @@ function vFicha(pg) {
   let corpo = '';
   if (aba === 'dados') {
     corpo = '<section class="panel"><div class="panel-head"><h2>Cadastro</h2><button type="button" class="btn sm" data-ed>' + ic('edit') + 'Editar</button></div><dl class="kv">' +
-      kv('Razão social', c.razaoSocial) + kv('Nome fantasia', c.nomeFantasia) + kv('CNPJ', c.cnpj ? fmtCnpj(c.cnpj) : '') + kv('Regime', c.regime) + kv('Atividade', c.atividade) + kv('Status', c.status) +
+      kv(c.regime === 'PF' ? 'Nome' : 'Razão social', c.razaoSocial) + kv('Nome fantasia', c.nomeFantasia) + (c.regime === 'PF' ? kv('CPF', c.cpf) : kv('CNPJ', c.cnpj ? fmtCnpj(c.cnpj) : '')) + kv('Regime', c.regime) + kv('Atividade', c.atividade) + kv('Status', c.status) + kv('Mensalista', c.mensalista === 'N' ? 'Não' : 'Sim') +
       kv('Inscrição estadual', c.ie) + kv('Inscrição municipal', c.im) + kv('Folha', c.temFolha === 'S' ? 'Com folha' : 'Sem folha') + kv('E-mail de envio', c.email) + kv('WhatsApp', c.whatsapp) + '</dl></section>' +
       '<section class="panel"><div class="panel-head"><h2>Endereço</h2></div><dl class="kv">' + kv('CEP', c.cep) + kv('Logradouro', c.logradouro) + kv('Número', c.numero) + kv('Complemento', c.complemento) + kv('Bairro', c.bairro) +
       kv('Município', c.municipio ? c.municipio + (c.uf ? '/' + c.uf : '') : '') + kv('Código IBGE', c.codigoIbge) + '</dl>' +
-      (c.observacoesInternas ? '<div class="note" style="margin-top:12px"><b>Observações internas</b><br>' + esc(c.observacoesInternas) + '</div>' : '') + '</section>';
+      (c.observacoesInternas ? '<div class="note" style="margin-top:12px"><b>Observações internas</b><br>' + esc(c.observacoesInternas) + '</div>' : '') + '</section>' +
+      (c.regime !== 'PF' ? (function () {
+        const q = qsaDoCliente(c);
+        return '<section class="panel"><div class="panel-head"><div><h2>Quadro societário</h2><p class="sub">Capital social: ' + (c.capitalSocial !== '' && c.capitalSocial != null ? 'R$ ' + esc(valorBRtxt(c.capitalSocial)) : 'não informado') + '</p></div></div>' +
+          (q.length ? '<div class="table-wrap cards"><table><thead><tr><th>Sócio</th><th>CPF/CNPJ</th><th>Entrada</th><th>Cotas</th><th>Participação</th></tr></thead><tbody>' + q.map(function (s) {
+            return '<tr><td class="lead"><div class="t">' + esc(s.nome) + '</div><div class="s">' + esc(s.qualificacao || '') + '</div></td><td data-label="CPF/CNPJ">' + esc(s.documento || '—') + '</td><td data-label="Entrada">' + (s.dataEntrada ? dataBR(s.dataEntrada) : '—') + '</td>' +
+              '<td data-label="Cotas" class="num">' + (s.cotas !== '' && s.cotas != null ? esc(Number(s.cotas).toLocaleString('pt-BR')) : '—') + '</td><td data-label="Participação" class="num">' + (s.percentual !== '' && s.percentual != null ? esc(Number(s.percentual).toLocaleString('pt-BR', { maximumFractionDigits: 2 })) + '%' : '—') + '</td></tr>';
+          }).join('') + '</tbody></table></div>' : vazio('Nenhum sócio informado. Use "Editar" e "Buscar" pelo CNPJ para trazer o quadro da Receita.')) + '</section>';
+      })() : '');
   } else if (aba === 'est') {
     corpo = '<section class="panel"><div class="panel-head"><div><h2>Estabelecimentos</h2><p class="sub">Matriz e filiais com a mesma raiz de CNPJ. Cada filial pode estar em outro município ou UF.</p></div><button type="button" class="btn sm primary" data-novo-est>' + ic('plus') + 'Novo</button></div>' +
       (est.length ? '<div class="table-wrap cards"><table><thead><tr><th>Tipo</th><th>CNPJ</th><th>Município</th><th>Situação</th><th>Inscrições</th><th><span class="sr">Ações</span></th></tr></thead><tbody>' + est.map(function (x) {
@@ -1754,7 +1763,7 @@ function vFicha(pg) {
     corpo = '<section class="panel"><div class="panel-head"><div><h2>Compromissos do cliente</h2><p class="sub">Agenda geral: reuniões, prazos internos e retornos.</p></div><button type="button" class="btn sm primary" data-novo-com>' + ic('plus') + 'Novo</button></div>' +
       listaCompromissos(com.sort(function (a, b) { return a.data < b.data ? -1 : 1; }).filter(function (x) { return x.status !== 'Cancelado'; }).slice(0, 60)) + '</section>';
   }
-  pg.innerHTML = cabecalho(nomeCli(id), (c.cnpj ? fmtCnpj(c.cnpj) : 'CNPJ pendente') + ' · ' + c.regime + ' · ' + c.status,
+  pg.innerHTML = cabecalho(nomeCli(id), (c.regime === 'PF' ? 'CPF ' + (c.cpf || '') : c.cnpj ? fmtCnpj(c.cnpj) : 'CNPJ pendente') + ' · ' + c.regime + ' · ' + c.status,
     '<button type="button" class="btn" data-ir="clientes">' + ic('users') + 'Clientes</button><button type="button" class="btn primary" data-env-cli>' + ic('send') + 'Enviar</button>') +
     abasHtml(abas, aba, 'data-fab') + corpo;
   ligar(pg, '[data-fab]', 'click', function (el) { LW.ficha.aba = el.dataset.fab; vFicha(pg); });
@@ -2998,7 +3007,7 @@ function opts(lista, sel, vazio) {
 function optsClientes(sel, vazio, soAtivos) {
   const l = LW.e.clientes.filter(function (c) { return !soAtivos || c.status !== 'Baixada' || c.id === sel; })
     .sort(function (a, b) { return nomeCli(a.id).localeCompare(nomeCli(b.id)); })
-    .map(function (c) { return { v: c.id, t: nomeCli(c.id) + (c.cnpj ? ' · ' + fmtCnpj(c.cnpj) : '') }; });
+    .map(function (c) { return { v: c.id, t: nomeCli(c.id) + (c.cnpj ? ' · ' + fmtCnpj(c.cnpj) : c.cpf ? ' · CPF ' + c.cpf : '') }; });
   return opts(l, sel, vazio);
 }
 function linkDoc(idDoc, rotulo) {
@@ -3056,9 +3065,9 @@ function portalDaCnd(tipo, cli) {
   if (k === 'municipal' || (k === 'estadual' && cli && cli.uf && cli.uf !== 'RS')) return '';
   return p[k] || '';
 }
-/** Botão que copia o CNPJ e abre o portal oficial numa nova aba (link comum: não depende de pop-up). */
+/** Botão que copia o CNPJ (ou o CPF do cliente PF) e abre o portal oficial numa nova aba (link comum: não depende de pop-up). */
 function btnEmitir(url, cli, rotulo) {
-  const cnpj = cli && cli.cnpj ? fmtCnpj(cli.cnpj) : '';
+  const cnpj = cli && cli.cnpj ? fmtCnpj(cli.cnpj) : cli && cli.cpf ? cli.cpf : '';
   if (!url) return '<button type="button" class="btn sm" data-sem-portal="' + esc(cli ? cli.id : '') + '" title="Portal não configurado">' + ic('ext') + esc(rotulo || 'Emitir') + '</button>';
   return '<a class="btn sm gold" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer" data-copiar="' + esc(cnpj) + '" title="Copia o CNPJ e abre o portal oficial">' + ic('ext') + esc(rotulo || 'Emitir') + '</a>';
 }
@@ -3372,7 +3381,9 @@ function vPainel(pg) {
   const atr = hon.filter(function (h) { return h.status === 'Atrasado'; }).reduce(function (s, h) { return s + Number(h.valor || 0); }, 0);
   const pct = prev ? Math.round(rec / prev * 100) : 0;
   const daComp = ag.filter(function (a) { return a.competencia === comp && a.status !== 'Não se aplica'; });
-  const deptos = (e.listas.departamentos.length ? e.listas.departamentos : ['Fiscal', 'Contábil', 'Pessoal/DP']).map(function (d) {
+  const listaDeptos = (e.listas.departamentos.length ? e.listas.departamentos : ['Fiscal', 'Contábil', 'Pessoal/DP']).slice();
+  if (daComp.some(function (a) { const m = LW.ix.mod[a.idModelo]; return m && m.departamento === 'TODOS'; })) listaDeptos.push('TODOS');
+  const deptos = listaDeptos.map(function (d) {
     const l = daComp.filter(function (a) { const m = LW.ix.mod[a.idModelo]; return m && m.departamento === d; });
     const ok = l.filter(function (a) { return a.status === 'Concluído'; }).length;
     return { d: d, ok: ok, t: l.length };
@@ -3429,25 +3440,31 @@ function vPainel(pg) {
 function kpi(v, i, tom, rot, val, nota) { return '<button type="button" class="kpi ' + tom + '" data-ir="' + v + '"><span class="k-ic">' + ic(i) + '</span><span class="k-label">' + esc(rot) + '</span><span class="k-val">' + esc(val) + '</span><span class="k-note">' + esc(nota) + '</span></button>'; }
 
 /* ---------- Clientes ---------- */
+/** "Ativo" no sentido do filtro: Ativa ou Em Constituição. Paralisada e Baixada são inativos. */
+function clienteAtivo(c) { return c.status === 'Ativa' || c.status === 'Em Constituição'; }
+/** Vazio conta como mensalista (clientes cadastrados antes da V6). */
+function ehMensalista(c) { return c.mensalista !== 'N'; }
 function vClientes(pg) {
-  const f = LW.f.cli = LW.f.cli || { q: '', regime: '', status: '' };
+  const f = LW.f.cli = LW.f.cli || { q: '', regime: '', status: '', mens: '' };
   const q = f.q.toLowerCase(), qd = digitos(f.q);
   const lista = LW.e.clientes.filter(function (c) {
-    return (!f.regime || c.regime === f.regime) && (!f.status || c.status === f.status) &&
-      (!q || (c.razaoSocial + ' ' + c.nomeFantasia).toLowerCase().indexOf(q) >= 0 || (qd && digitos(c.cnpj).indexOf(qd) >= 0));
+    return (!f.regime || c.regime === f.regime) && (!f.status || c.status === f.status || (f.status === '__ativos' && clienteAtivo(c)) || (f.status === '__inativos' && !clienteAtivo(c))) &&
+      (!f.mens || (f.mens === 'S') === ehMensalista(c)) &&
+      (!q || (c.razaoSocial + ' ' + c.nomeFantasia).toLowerCase().indexOf(q) >= 0 || (qd && (digitos(c.cnpj).indexOf(qd) >= 0 || digitos(c.cpf).indexOf(qd) >= 0)));
   }).sort(function (a, b) { return nomeCli(a.id).localeCompare(nomeCli(b.id)); });
   pg.innerHTML = cabecalho('Clientes', 'Empresas, regime tributário, folha, contatos e Certificado Digital A1.', '<button type="button" class="btn primary" data-acao="novo">' + ic('plus') + 'Novo cliente</button>') +
-    '<div class="toolbar"><label class="search">' + ic('search') + '<input id="f-q" type="search" placeholder="Buscar por razão social, fantasia ou CNPJ" value="' + esc(f.q) + '" aria-label="Buscar cliente"></label>' +
+    '<div class="toolbar"><label class="search">' + ic('search') + '<input id="f-q" type="search" placeholder="Buscar por razão social, fantasia, CNPJ ou CPF" value="' + esc(f.q) + '" aria-label="Buscar cliente"></label>' +
     '<select id="f-regime" aria-label="Regime">' + opts(LW.e.listas.regimes, f.regime, 'Todos os regimes') + '</select>' +
-    '<select id="f-status" aria-label="Status">' + opts(LW.e.listas.statusCliente, f.status, 'Todos os status') + '</select></div>' +
+    '<select id="f-status" aria-label="Status">' + opts([{ v: '__ativos', t: 'Ativos' }, { v: '__inativos', t: 'Inativos (paralisada ou baixada)' }].concat(LW.e.listas.statusCliente), f.status, 'Todos os status') + '</select>' +
+    '<select id="f-mens" aria-label="Mensalista">' + opts([{ v: 'S', t: 'Mensalistas' }, { v: 'N', t: 'Não mensalistas' }], f.mens, 'Mensalistas e não mensalistas') + '</select></div>' +
     '<p class="count-line">' + lista.length + ' de ' + LW.e.clientes.length + ' cliente(s)</p>' +
     (lista.length ? '<div class="table-wrap cards"><table><thead><tr><th>Empresa</th><th>Regime</th><th>Folha</th><th>Status</th><th>Certificado / procuração</th><th>Contato</th><th><span class="sr">Ações</span></th></tr></thead><tbody>' +
       lista.map(function (c) {
         const sc = situacaoCertificado(c), sp = situacaoProcuracao(c);
         const cert = pill('Certificado: ' + sc.t, sc.tom) + (sc.s ? '<div class="s">' + esc(sc.s) + '</div>' : '') +
           '<div style="margin-top:4px">' + pill('Procuração: ' + sp.t, sp.tom) + '</div>' + (sp.s ? '<div class="s">' + esc(sp.s) + '</div>' : '');
-        return '<tr><td class="lead"><div class="t">' + esc(nomeCli(c.id)) + '</div><div class="s">' + (c.cnpj ? fmtCnpj(c.cnpj) : 'CNPJ pendente') + (c.nomeFantasia && c.nomeFantasia !== c.razaoSocial ? ' · ' + esc(c.razaoSocial) : '') + '</div></td>' +
-          '<td data-label="Regime"><div>' + esc(c.regime) + '</div><div class="s">' + esc(c.atividade) + '</div></td>' +
+        return '<tr><td class="lead"><div class="t">' + esc(nomeCli(c.id)) + '</div><div class="s">' + (c.regime === 'PF' ? 'CPF ' + esc(c.cpf || '') : c.cnpj ? fmtCnpj(c.cnpj) : 'CNPJ pendente') + (c.nomeFantasia && c.nomeFantasia !== c.razaoSocial ? ' · ' + esc(c.razaoSocial) : '') + '</div></td>' +
+          '<td data-label="Regime"><div>' + esc(c.regime) + '</div><div class="s">' + esc(c.regime === 'PF' ? 'Pessoa física' : c.atividade) + ' · ' + (ehMensalista(c) ? 'Mensalista' : 'Não mensalista') + '</div></td>' +
           '<td data-label="Folha">' + (c.temFolha === 'S' ? pill('Com folha', 'navy') : '<span class="muted">Sem folha</span>') + '</td>' +
           '<td data-label="Status">' + pill(c.status, PILL_CLI[c.status]) + '</td><td data-label="Certificado"><div>' + cert + '</div></td>' +
           '<td data-label="Contato"><div class="s">' + esc(c.whatsapp || '—') + '</div><div class="s">' + esc(c.email || '') + '</div></td>' +
@@ -3456,6 +3473,7 @@ function vClientes(pg) {
   ligar(pg, '#f-q', 'input', function (el) { f.q = el.value; const pos = el.selectionStart; vClientes(pg); const n = pg.querySelector('#f-q'); n.focus(); n.setSelectionRange(pos, pos); });
   ligar(pg, '#f-regime', 'change', function (el) { f.regime = el.value; vClientes(pg); });
   ligar(pg, '#f-status', 'change', function (el) { f.status = el.value; vClientes(pg); });
+  ligar(pg, '#f-mens', 'change', function (el) { f.mens = el.value; vClientes(pg); });
   ligar(pg, '[data-acao=novo]', 'click', function () { modalCliente(); });
   ligar(pg, '[data-editar]', 'click', function (el) { modalCliente(LW.ix.cli[el.dataset.editar]); });
   ligar(pg, '[data-ficha]', 'click', function (el) { fichaCliente(el.dataset.ficha); });
@@ -3509,21 +3527,74 @@ function fichaBlocos(id) {
     '<div class="note info"><b>Forma de acesso indicada (e-CAC)</b><ul class="small" style="margin:6px 0 0 18px">' + avisoAcesso(c, 'ecac').map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div>' + simp;
   return { dados: dados, guias: guias, certidoes: certidoes };
 }
+/* ---------- Quadro societário (QSA) ---------- */
+function qsaDoCliente(c) { try { const l = JSON.parse(c.quadroSocietario || '[]'); return Array.isArray(l) ? l : []; } catch (_) { return []; } }
+function linhaQsa(s) {
+  s = s || {};
+  const i = function (k, v, extra) { return '<input data-q="' + k + '" value="' + esc(v == null ? '' : v) + '" ' + (extra || '') + '>'; };
+  const br = function (v) { return v === '' || v == null ? '' : String(v).replace('.', ','); };
+  return '<tr data-socio><td data-label="Nome">' + i('nome', s.nome, 'aria-label="Nome do sócio" placeholder="Nome"') + '</td>' +
+    '<td data-label="Qualificação">' + i('qualificacao', s.qualificacao, 'aria-label="Qualificação" placeholder="Ex.: Sócio-Administrador"') + '</td>' +
+    '<td data-label="CPF/CNPJ">' + i('documento', s.documento, 'aria-label="CPF ou CNPJ do sócio" placeholder="CPF/CNPJ"') + '</td>' +
+    '<td data-label="Entrada">' + i('dataEntrada', s.dataEntrada, 'type="date" aria-label="Data de entrada"') + '</td>' +
+    '<td data-label="Cotas">' + i('cotas', br(s.cotas), 'inputmode="decimal" aria-label="Cotas" placeholder="0"') + '</td>' +
+    '<td data-label="Participação (%)">' + i('percentual', br(s.percentual), 'inputmode="decimal" aria-label="Participação em %" placeholder="0,00"') + '</td>' +
+    '<td class="actions"><button type="button" class="btn sm danger" data-rem-socio aria-label="Remover sócio">' + ic('trash') + '</button></td></tr>';
+}
+function blocoQsa(c) {
+  const l = qsaDoCliente(c);
+  return '<div class="field full so-pj"><label>Quadro societário (sócios)</label>' +
+    '<div class="table-wrap cards"><table class="qsa"><thead><tr><th style="width:32%">Nome</th><th style="width:16%">Qualificação</th><th style="width:15%">CPF/CNPJ</th><th style="width:14%">Entrada</th><th style="width:10%">Cotas</th><th style="width:9%">Part. (%)</th><th><span class="sr">Ações</span></th></tr></thead>' +
+    '<tbody data-qsa>' + l.map(linhaQsa).join('') + '</tbody></table></div>' +
+    '<div class="row" style="gap:8px;flex-wrap:wrap;margin-top:6px"><button type="button" class="btn sm" data-add-socio>' + ic('plus') + 'Adicionar sócio</button><span class="small muted" data-qsa-soma></span></div>' +
+    '<p class="hint">A busca pelo CNPJ traz nome, qualificação, data de entrada e o CPF mascarado pela Receita (***123456**). A Receita não divulga cotas nem participação: preencha à mão.</p></div>';
+}
+function lerQsa(f) {
+  return Array.from(f.querySelectorAll('[data-socio]')).map(function (tr) {
+    const o = {}; tr.querySelectorAll('[data-q]').forEach(function (x) { o[x.dataset.q] = x.value.trim(); }); return o;
+  }).filter(function (o) { return o.nome; });
+}
+function somaQsa(f) {
+  const el = f.querySelector('[data-qsa-soma]'); if (!el) return;
+  const l = lerQsa(f);
+  const soma = l.reduce(function (a, o) { const t = String(o.percentual || ''); const n = Number(t.indexOf(',') >= 0 ? t.replace(/\./g, '').replace(',', '.') : t); return a + (isFinite(n) ? n : 0); }, 0);
+  el.textContent = l.length ? 'Soma das participações: ' + soma.toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + '%' + (soma > 100.01 ? ' — passa de 100%' : '') : 'Nenhum sócio informado.';
+  el.style.color = soma > 100.01 ? 'var(--bad)' : '';
+}
+function ligarQsa(f) {
+  const tb = f.querySelector('[data-qsa]'); if (!tb) return;
+  f.querySelector('[data-add-socio]').addEventListener('click', function () { tb.insertAdjacentHTML('beforeend', linhaQsa()); somaQsa(f); tb.lastElementChild.querySelector('input').focus(); });
+  tb.addEventListener('click', function (ev) { const b = ev.target.closest('[data-rem-socio]'); if (b) { b.closest('tr').remove(); somaQsa(f); } });
+  tb.addEventListener('input', function () { somaQsa(f); });
+  somaQsa(f);
+}
+/** Acrescenta os sócios da consulta que ainda não estão no quadro (pelo nome); não mexe nas cotas já digitadas. */
+function mesclarQsa(f, socios) {
+  const tb = f.querySelector('[data-qsa]'); if (!tb || !socios.length) return 0;
+  const tem = lerQsa(f).map(function (o) { return o.nome.toUpperCase(); });
+  let n = 0;
+  socios.forEach(function (s) { if (tem.indexOf(String(s.nome).toUpperCase()) < 0) { tb.insertAdjacentHTML('beforeend', linhaQsa(s)); n++; } });
+  somaQsa(f);
+  return n;
+}
 function modalCliente(c) {
   c = c || { status: 'Ativa', regime: 'Simples Nacional', atividade: 'Serviço', temFolha: 'N' };
   modal({
     titulo: c.id ? 'Editar cliente' : 'Novo cliente', sub: c.id ? c.id + (c.idPastaDrive ? ' · pasta própria no Drive' : '') : 'Uma pasta privada é criada no Drive para o cliente.', largo: true,
     corpo: '<input type="hidden" name="id" value="' + esc(c.id || '') + '"><div class="fields">' +
-      campo('CNPJ', '<div class="inline">' + inp('cnpj', c.cnpj ? fmtCnpj(c.cnpj) : '', 'inputmode="numeric" placeholder="00.000.000/0001-00"') + '<button type="button" class="btn" data-cnpj>' + ic('search') + 'Buscar</button></div>', '', 'Obrigatório, exceto para empresa em constituição. Preenche os dados pela consulta pública.') +
+      campo('CPF <span class="req">*</span>', inp('cpf', c.cpf, 'inputmode="numeric" placeholder="000.000.000-00"'), 'so-pf', 'Cliente pessoa física: obrigatório e válido.') +
+      campo('CNPJ', '<div class="inline">' + inp('cnpj', c.cnpj ? fmtCnpj(c.cnpj) : '', 'inputmode="numeric" placeholder="00.000.000/0001-00"') + '<button type="button" class="btn" data-cnpj>' + ic('search') + 'Buscar</button></div>', 'so-pj', 'Obrigatório, exceto para empresa em constituição. Preenche os dados pela consulta pública.') +
       campo('Status', sel('status', opts(LW.e.listas.statusCliente, c.status))) +
-      campo('Razão social <span class="req">*</span>', inp('razaoSocial', c.razaoSocial, 'required'), 'full') +
+      campo('Mensalista', sel('mensalista', opts([{ v: 'S', t: 'Sim — entra na geração mensal de obrigações' }, { v: 'N', t: 'Não — obrigações só lançadas à mão' }], c.mensalista === 'N' ? 'N' : 'S'))) +
+      campo('<span data-rot-nome>' + (c.regime === 'PF' ? 'Nome' : 'Razão social') + '</span> <span class="req">*</span>', inp('razaoSocial', c.razaoSocial, 'required'), 'full') +
       campo('Nome fantasia', inp('nomeFantasia', c.nomeFantasia)) +
       campo('Regime tributário <span class="req">*</span>', sel('regime', opts(LW.e.listas.regimes, c.regime), 'required')) +
       campo('Atividade', sel('atividade', opts(LW.e.listas.atividades, c.atividade))) +
       campo('Tem folha (DP)?', sel('temFolha', opts([{ v: 'S', t: 'Sim — gera obrigações de DP' }, { v: 'N', t: 'Não' }], c.temFolha))) +
       campo('Inscrição estadual', inp('ie', c.ie)) + campo('Inscrição municipal', inp('im', c.im)) +
       campo('UF', sel('uf', opts(LW.e.listas.ufs || [], c.uf, '—'))) + campo('Município', inp('municipio', c.municipio)) +
-      campo('Capital social (R$)', inp('capitalSocial', valorBRtxt(c.capitalSocial), 'inputmode="decimal" placeholder="0,00"'), '', 'Vem da Receita Federal na busca pelo CNPJ.') +
+      campo('Capital social (R$)', inp('capitalSocial', valorBRtxt(c.capitalSocial), 'inputmode="decimal" placeholder="0,00"'), 'so-pj', 'Vem da Receita Federal na busca pelo CNPJ.') +
+      blocoQsa(c) +
       campo('Código IBGE do município', '<div class="inline">' + inp('codigoIbge', c.codigoIbge, 'inputmode="numeric" maxlength="7"') + '<button type="button" class="btn" data-ibge>' + ic('search') + 'Buscar</button></div>', '', '7 números. "Buscar" consulta a lista pública do IBGE.') +
       campo('CEP', inp('cep', c.cep, 'inputmode="numeric" placeholder="00000-000"')) +
       campo('Logradouro', inp('logradouro', c.logradouro), 'full') + campo('Número', inp('numero', c.numero)) + campo('Complemento', inp('complemento', c.complemento)) + campo('Bairro', inp('bairro', c.bairro)) +
@@ -3544,10 +3615,21 @@ function modalCliente(c) {
       campo('Observações internas', '<textarea name="observacoesInternas" placeholder="Só para o escritório.">' + esc(c.observacoesInternas || '') + '</textarea>', 'full', 'Senhas e chaves também são recusadas aqui.') +
       '</div>',
     salvar: 'Salvar cliente',
-    onSalvar: function (d) { return executar('clientes.salvar', d, c.id ? 'Cliente atualizado.' : 'Cliente cadastrado.'); },
+    onSalvar: function (d, f) {
+      if (d.regime === 'PF') { d.cnpj = ''; delete d.quadroSocietario; } else { d.cpf = ''; d.quadroSocietario = JSON.stringify(lerQsa(f)); }
+      return executar('clientes.salvar', d, c.id ? 'Cliente atualizado.' : 'Cliente cadastrado.');
+    },
     depois: function (f) {
       const fs = f.querySelector('[data-simples]'), camposS = f.querySelector('[data-simples-campos]');
-      f.regime.addEventListener('change', function () { fs.hidden = f.regime.value !== 'Simples Nacional'; });
+      const tipoPessoa = function () {
+        const pf = f.regime.value === 'PF';
+        f.querySelectorAll('.so-pf').forEach(function (x) { x.hidden = !pf; });
+        f.querySelectorAll('.so-pj').forEach(function (x) { x.hidden = pf; });
+        f.querySelector('[data-rot-nome]').textContent = pf ? 'Nome' : 'Razão social';
+      };
+      tipoPessoa();
+      ligarQsa(f);
+      f.regime.addEventListener('change', function () { fs.hidden = f.regime.value !== 'Simples Nacional'; tipoPessoa(); });
       ligarIbge(f);
       f.simplesRegularOpcao.addEventListener('change', function () { camposS.hidden = f.simplesRegularOpcao.value !== 'S'; });
       f.simplesRegularSemestre.addEventListener('change', function () { f.querySelector('[data-simples-prazos]').innerHTML = prazosSimplesHtml(f.simplesRegularSemestre.value); });
@@ -3557,9 +3639,10 @@ function modalCliente(c) {
           const r = await api('clientes.consultarCnpj', { cnpj: cnpj });
           ['razaoSocial', 'nomeFantasia', 'atividade', 'uf', 'municipio', 'email', 'codigoIbge', 'cep', 'logradouro', 'numero', 'complemento', 'bairro'].forEach(function (k) { if (r[k] && f[k] && !f[k].value) f[k].value = r[k]; });
           if (r.capitalSocial !== '' && r.capitalSocial != null && f.capitalSocial && !f.capitalSocial.value) f.capitalSocial.value = valorBRtxt(r.capitalSocial);
+          const novosSocios = mesclarQsa(f, r.quadroSocietario || []);
           if (r.razaoSocial) f.razaoSocial.value = r.razaoSocial;
           f.cnpj.value = fmtCnpj(cnpj);
-          toast('Dados preenchidos pela ' + (r.fonte || 'consulta pública') + '. Confira antes de salvar.', 'ok');
+          toast('Dados preenchidos pela ' + (r.fonte || 'consulta pública') + (novosSocios ? '; ' + novosSocios + ' sócio(s) no quadro societário' : '') + '. Confira antes de salvar.', 'ok');
         } catch (e) { toast(e.message, 'bad'); }
       });
     }
@@ -3567,16 +3650,39 @@ function modalCliente(c) {
 }
 
 /* ---------- Agenda ---------- */
+function compSeguinte(c) { const p = String(c).split('-').map(Number); const d = new Date(Date.UTC(p[0], p[1], 1)); return d.toISOString().slice(0, 7); }
+function modalGerarCompetencia() {
+  modal({
+    titulo: 'Gerar nova competência',
+    corpo: '<div class="fields">' + campo('Competência <span class="req">*</span>', inp('competencia', LW.comp, 'type="month" required'), 'full',
+      'Gera todas as obrigações dos modelos ativos para cada cliente ativo e mensalista, pelo regime e pela folha. Os vencimentos caem no mês seguinte (M+1). Modelos eventuais/sob demanda não entram. O que já existe (ou foi excluído) não é criado de novo.') +
+      '<p class="small muted" data-venc-info style="margin:0"></p></div>',
+    salvar: 'Gerar',
+    onSalvar: async function (d) {
+      if (!/^\d{4}-\d{2}$/.test(d.competencia || '')) { toast('Informe a competência (mês e ano).', 'bad'); throw new Error('competência'); }
+      try {
+        const r = await api('agenda.gerar', { competencia: d.competencia });
+        LW.comp = r.competencia || d.competencia;
+        toast('Competência ' + compBR(LW.comp) + ': ' + (r.criadas || 0) + ' obrigação(ões) criada(s); ' + (r.jaExistiam || 0) + ' já existia(m).', 'ok');
+        await recarregar(); render();
+      } catch (e) { toast(e.message, 'bad'); throw e; }
+    },
+    depois: function (f) {
+      const info = function () { f.querySelector('[data-venc-info]').textContent = /^\d{4}-\d{2}$/.test(f.competencia.value) ? 'Competência ' + compBR(f.competencia.value) + ' → vencimentos em ' + compBR(compSeguinte(f.competencia.value)) + '.' : ''; };
+      f.competencia.addEventListener('input', info); info();
+    }
+  });
+}
 function vAgenda(pg) {
   const f = LW.f.ag = LW.f.ag || { cli: '', dep: '', st: '', sem: '' };
   const lista = LW.e.agenda.filter(function (a) {
     const m = LW.ix.mod[a.idModelo];
-    return a.competencia === LW.comp && LW.ix.cli[a.idCliente] && (!f.cli || a.idCliente === f.cli) && (!f.dep || (m && m.departamento === f.dep)) && (!f.st || a.status === f.st) && (!f.sem || semaforo(a) === f.sem);
+    return a.competencia === LW.comp && LW.ix.cli[a.idCliente] && (!f.cli || a.idCliente === f.cli) && (!f.dep || (m && (m.departamento === f.dep || m.departamento === 'TODOS'))) && (!f.st || a.status === f.st) && (!f.sem || semaforo(a) === f.sem);
   }).sort(function (a, b) { return a.dataVencimento < b.dataVencimento ? -1 : a.dataVencimento > b.dataVencimento ? 1 : nomeCli(a.idCliente).localeCompare(nomeCli(b.idCliente)); });
   const todas = LW.e.agenda.filter(function (a) { return a.competencia === LW.comp && LW.ix.cli[a.idCliente]; });
   const cont = { vermelho: 0, amarelo: 0, azul: 0, verde: 0 }; todas.forEach(function (a) { cont[semaforo(a)]++; });
-  pg.innerHTML = cabecalho('Agenda de obrigações', 'Competência ' + compBR(LW.comp) + '. Gerada a partir de clientes ativos, regime e folha, com ajuste de feriados e dias úteis.',
-    '<button type="button" class="btn gold" data-acao="gerar">' + ic('spark') + 'Gerar mês' + '</button><button type="button" class="btn primary" data-acao="nova">' + ic('plus') + 'Nova tarefa</button>') +
+  pg.innerHTML = cabecalho('Agenda de obrigações', 'Competência ' + compBR(LW.comp) + ' · vencimentos em ' + compBR(compSeguinte(LW.comp)) + '. Gerada para clientes ativos e mensalistas, por regime e folha, com ajuste de feriados e dias úteis.',
+    '<button type="button" class="btn gold" data-acao="gerar">' + ic('spark') + 'Gerar nova competência' + '</button><button type="button" class="btn primary" data-acao="nova">' + ic('plus') + 'Nova tarefa</button>') +
     '<div class="seg" role="group" aria-label="Semáforo">' + [['', 'Todas', todas.length], ['vermelho', 'Atrasadas', cont.vermelho], ['amarelo', 'Atenção', cont.amarelo], ['azul', 'No prazo', cont.azul], ['verde', 'Concluídas ou emitidas', cont.verde]].map(function (s) {
       return '<button type="button" data-sem="' + s[0] + '" aria-pressed="' + (f.sem === s[0]) + '">' + s[1] + '<span class="n">' + s[2] + '</span></button>';
     }).join('') + '</div>' +
@@ -3590,18 +3696,23 @@ function vAgenda(pg) {
           '<td data-label="Obrigação"><div>' + esc(nomeMod(a.idModelo)) + '</div><div class="s">' + esc(m ? m.departamento : '') + '</div></td>' +
           '<td data-label="Vencimento"><div class="num">' + dataBR(a.dataVencimento) + '</div><div class="s">' + (a.status === 'Concluído' ? 'concluída ' + dataBR(a.dataConclusao) : quando(a.dataVencimento)) + '</div></td>' +
           '<td data-label="Semáforo">' + pill(a.status === 'Guia emitida' ? 'Guia emitida' : s[1], s[0]) + '</td>' +
-          '<td data-label="Status"><select class="inline-status" data-status="' + esc(a.id) + '" aria-label="Status">' + opts(LW.e.listas.statusAgenda, a.status) + '</select></td>' +
+          '<td data-label="Status"><div class="inline" style="gap:6px;flex-wrap:nowrap"><select class="inline-status" data-status="' + esc(a.id) + '" aria-label="Status">' + opts(LW.e.listas.statusAgenda, a.status) + '</select>' +
+            '<button type="button" class="btn sm danger" data-excluir-ag="' + esc(a.id) + '" title="Excluir esta obrigação" aria-label="Excluir ' + esc(nomeMod(a.idModelo) + ' de ' + nomeCli(a.idCliente)) + '">' + ic('trash') + '</button></div></td>' +
           '<td data-label="Guia / protocolo"><div class="s">' + esc(a.protocolo || '') + '</div>' + (a.idDocumento ? linkDoc(a.idDocumento, 'Guia') : '') + '</td>' +
           '<td class="actions">' + (a.status !== 'Concluído' && a.status !== 'Não se aplica' && !a.idDocumento ? (function () { const p = portalDoModelo(m); return p ? btnEmitir(p.u, LW.ix.cli[a.idCliente]) : ''; })() : '') +
           (a.idDocumento && ['Guia emitida', 'Concluído', 'Não se aplica'].indexOf(a.status) < 0 ? '<button type="button" class="btn sm" data-emitida="' + esc(a.id) + '" title="Confirmar pela guia anexada">' + ic('check') + 'Guia emitida</button>' : '') +
           '<button type="button" class="btn sm" data-editar="' + esc(a.id) + '">' + ic('edit') + 'Abrir</button>' + (a.idDocumento ? '<button type="button" class="btn sm primary" data-enviar="' + esc(a.id) + '" aria-label="Enviar ao cliente">' + ic('send') + '</button>' : '') + '</td></tr>';
-      }).join('') + '</tbody></table></div>' : '<div class="panel">' + vazio(todas.length ? 'Nenhuma obrigação com esses filtros.' : 'Nenhuma obrigação para ' + compBR(LW.comp) + '. Use "Gerar ' + compBR(LW.comp) + '" para criar a agenda a partir dos modelos.') + '</div>');
+      }).join('') + '</tbody></table></div>' : '<div class="panel">' + vazio(todas.length ? 'Nenhuma obrigação com esses filtros.' : 'Nenhuma obrigação para ' + compBR(LW.comp) + '. Use "Gerar nova competência" para criar a agenda a partir dos modelos.') + '</div>');
   ligar(pg, '[data-sem]', 'click', function (el) { f.sem = el.dataset.sem; vAgenda(pg); });
   ligar(pg, '#f-cli', 'change', function (el) { f.cli = el.value; vAgenda(pg); });
   ligar(pg, '#f-dep', 'change', function (el) { f.dep = el.value; vAgenda(pg); });
   ligar(pg, '#f-st', 'change', function (el) { f.st = el.value; vAgenda(pg); });
-  ligar(pg, '[data-acao=gerar]', 'click', async function () {
-    try { const r = await api('agenda.gerar', { competencia: LW.comp }); toast((r.criadas || 0) + ' obrigação(ões) criada(s); ' + (r.jaExistiam || 0) + ' já existia(m).', 'ok'); await recarregar(); render(); } catch (e) { toast(e.message, 'bad'); }
+  ligar(pg, '[data-acao=gerar]', 'click', function () { modalGerarCompetencia(); });
+  ligar(pg, '[data-excluir-ag]', 'click', async function (el) {
+    const a = LW.e.agenda.find(function (x) { return x.id === el.dataset.excluirAg; }); if (!a) return;
+    if (await confirmar('Excluir obrigação', 'Excluir "' + nomeMod(a.idModelo) + '" de ' + nomeCli(a.idCliente) + ' (competência ' + compBR(a.competencia) + ')? Ela sai da agenda e não volta ao gerar a competência de novo. O registro fica no histórico.', 'Excluir', true)) {
+      executar('agenda.excluir', { id: a.id }, 'Obrigação excluída.').catch(function () {});
+    }
   });
   ligar(pg, '[data-acao=nova]', 'click', function () { modalAgenda(); });
   ligar(pg, '[data-editar]', 'click', function (el) { modalAgenda(LW.e.agenda.find(function (a) { return a.id === el.dataset.editar; })); });
@@ -3914,7 +4025,7 @@ const RELS = {
   agenda: { t: 'Obrigações e guias', s: 'Fiscal / DP', cols: ['Competência', 'Empresa', 'CNPJ', 'Obrigação', 'Depto', 'Vencimento', 'Status', 'Conclusão / protocolo'], st: function () { return LW.e.listas.statusAgenda; },
     linhas: function (f) { return LW.e.agenda.filter(function (a) { return LW.ix.cli[a.idCliente] && (!f.comp || a.competencia === f.comp) && (!f.cli || a.idCliente === f.cli) && (!f.st || a.status === f.st); }).sort(function (a, b) { return a.dataVencimento < b.dataVencimento ? -1 : 1; }).map(function (a) { const m = LW.ix.mod[a.idModelo] || {}; return [compBR(a.competencia), nomeCli(a.idCliente), fmtCnpj(LW.ix.cli[a.idCliente].cnpj), nomeMod(a.idModelo), m.departamento || '', dataBR(a.dataVencimento), a.status, [a.dataConclusao ? dataBR(a.dataConclusao) : '', a.protocolo].filter(Boolean).join(' · ')]; }); } },
   clientes: { t: 'Clientes e certificados A1', s: 'Empresas', cols: ['Empresa', 'CNPJ', 'Regime', 'Atividade', 'Folha', 'Status', 'Certificado', 'Venc. certificado', 'Procuração e-CAC', 'WhatsApp', 'E-mail'], st: function () { return LW.e.listas.statusCliente; },
-    linhas: function (f) { return LW.e.clientes.filter(function (c) { return (!f.cli || c.id === f.cli) && (!f.st || c.status === f.st); }).map(function (c) { return [nomeCli(c.id), fmtCnpj(c.cnpj), c.regime, c.atividade, c.temFolha === 'S' ? 'Sim' : 'Não', c.status, c.tipoCertificado || '', dataBR(c.vencimentoCertificado), c.procuracaoEcac === 'S' ? 'Sim' + (c.validadeProcuracao ? ' até ' + dataBR(c.validadeProcuracao) : '') : 'Não', c.whatsapp, c.email]; }); } },
+    linhas: function (f) { return LW.e.clientes.filter(function (c) { return (!f.cli || c.id === f.cli) && (!f.st || c.status === f.st); }).map(function (c) { return [nomeCli(c.id), c.cnpj ? fmtCnpj(c.cnpj) : (c.cpf || ''), c.regime, c.atividade, c.temFolha === 'S' ? 'Sim' : 'Não', c.status, c.tipoCertificado || '', dataBR(c.vencimentoCertificado), c.procuracaoEcac === 'S' ? 'Sim' + (c.validadeProcuracao ? ' até ' + dataBR(c.validadeProcuracao) : '') : 'Não', c.whatsapp, c.email]; }); } },
   honorarios: { t: 'Honorários e boletos', s: 'Financeiro', cols: ['Competência', 'Cliente', 'Vencimento', 'Valor', 'Status', 'Pagamento', 'Valor pago'], st: function () { return LW.e.listas.statusHonorario; }, soma: [3, 6],
     linhas: function (f) { return LW.e.honorarios.filter(function (h) { return LW.ix.cli[h.idCliente] && (!f.comp || h.competencia === f.comp) && (!f.cli || h.idCliente === f.cli) && (!f.st || h.status === f.st); }).map(function (h) { return [compBR(h.competencia), nomeCli(h.idCliente), dataBR(h.vencimento), brl(h.valor), h.status, h.dataPagamento ? dataBR(h.dataPagamento) : '', h.status === 'Pago' ? brl(h.valorPago || h.valor) : '']; }); } },
   cnds: { t: 'Situação de CNDs', s: 'Certidões', cols: ['Empresa', 'Tipo', 'Situação', 'Emissão', 'Validade', 'Status'], st: function () { return ['Válida', 'Vencendo', 'Vencida']; },
@@ -3949,40 +4060,48 @@ function vRelatorios(pg) {
 /* ---------- Modelos ---------- */
 function vModelos(pg) {
   const l = LW.e.modelos.slice().sort(function (a, b) { return (a.departamento + a.nome).localeCompare(b.departamento + b.nome); });
-  pg.innerHTML = cabecalho('Modelos de obrigações', 'O "cérebro" da agenda: regimes, folha, periodicidade, dia de vencimento e regra para feriados.', '<button type="button" class="btn primary" data-acao="novo">' + ic('plus') + 'Novo modelo</button>') +
+  pg.innerHTML = cabecalho('Modelos de obrigações', 'O "cérebro" da agenda: regimes, folha, periodicidade, dia de vencimento e regra para feriados. Toda obrigação vence no mês seguinte ao da competência (M+1).', '<button type="button" class="btn primary" data-acao="novo">' + ic('plus') + 'Novo modelo</button>') +
     (l.length ? '<div class="table-wrap cards"><table><thead><tr><th>Obrigação</th><th>Periodicidade</th><th>Regimes</th><th>Folha</th><th>Vencimento</th><th>Situação</th><th><span class="sr">Ações</span></th></tr></thead><tbody>' + l.map(function (m) {
       return '<tr><td class="lead"><div class="t">' + esc(m.nome) + '</div><div class="s">' + esc(m.departamento) + '</div></td><td data-label="Periodicidade">' + esc(m.periodicidade) + (m.mesesCompetencia ? '<div class="s">meses ' + esc(String(m.mesesCompetencia).replace(/;/g, ', ')) + '</div>' : '') + '</td>' +
         '<td data-label="Regimes">' + m.regimes.map(function (r) { return '<span class="chip">' + esc(r) + '</span>'; }).join(' ') + '</td><td data-label="Folha">' + (m.exigeFolha === 'S' ? 'Exige' : '—') + '</td>' +
-        '<td data-label="Vencimento">Dia ' + esc(m.diaVencimento) + '<div class="s">' + (m.regraFeriado === 'posterga' ? 'posterga' : 'antecipa') + ' dia útil' + (Number(m.mesesAposCompetencia) ? ' · +' + esc(m.mesesAposCompetencia) + ' mês(es)' : '') + '</div></td>' +
+        '<td data-label="Vencimento">Dia ' + esc(m.diaVencimento) + '<div class="s">' + (m.periodicidade === 'Eventual / Sob Demanda' ? 'lançamento manual' : 'mês seguinte · ' + (m.regraFeriado === 'posterga' ? 'posterga' : 'antecipa') + ' dia útil') + '</div></td>' +
         '<td data-label="Situação">' + (m.ativo === 'N' ? pill('Inativo', 'mute') : pill('Ativo', 'ok')) + (function () { const p = portalDoModelo(m); return '<div class="s">' + (p ? esc(p.t.split(' (')[0]) + (p.auto ? ' · automático' : '') : 'sem portal') + '</div>'; })() + '</td><td class="actions"><button type="button" class="btn sm" data-editar="' + esc(m.id) + '">' + ic('edit') + 'Editar</button></td></tr>';
     }).join('') + '</tbody></table></div>' : '<div class="panel">' + vazio('Nenhum modelo cadastrado. Cadastre as obrigações para a agenda ser gerada automaticamente.') + '</div>');
   ligar(pg, '[data-acao=novo]', 'click', function () { modalModelo(); });
   ligar(pg, '[data-editar]', 'click', function (el) { modalModelo(LW.ix.mod[el.dataset.editar]); });
 }
 function modalModelo(m) {
-  m = m || { departamento: 'Fiscal', periodicidade: 'Mensal', regimes: [], exigeFolha: 'N', diaVencimento: 20, regraFeriado: 'antecipa', mesesAposCompetencia: 0, ativo: 'S' };
+  m = m || { departamento: 'Fiscal', periodicidade: 'Mensal', regimes: [], exigeFolha: 'N', diaVencimento: 20, regraFeriado: 'antecipa', ativo: 'S' };
   modal({
     titulo: m.id ? 'Editar modelo' : 'Novo modelo', largo: true,
     corpo: '<input type="hidden" name="id" value="' + esc(m.id || '') + '"><div class="fields">' +
       campo('Nome da obrigação <span class="req">*</span>', inp('nome', m.nome, 'required placeholder="Ex.: DAS mensal (PGDAS-D)"'), 'full') +
-      campo('Departamento', sel('departamento', opts(LW.e.listas.departamentos, m.departamento))) +
+      campo('Departamento', sel('departamento', opts(LW.e.listas.departamentos.concat(['TODOS']), m.departamento))) +
       campo('Periodicidade', sel('periodicidade', opts(LW.e.listas.periodicidades, m.periodicidade))) +
-      campo('Meses da competência', inp('mesesCompetencia', String(m.mesesCompetencia || '').replace(/;/g, ', '), 'placeholder="Ex.: 3, 6, 9, 12"'), '', 'Obrigatório para trimestral e anual.') +
+      campo('Meses de vencimento', inp('mesesCompetencia', String(m.mesesCompetencia || '').replace(/;/g, ', '), 'placeholder="Ex.: 3, 6, 9, 12"'), 'meses-venc', 'Obrigatório para trimestral e anual: meses em que a obrigação vence. Ela é gerada na competência anterior.') +
       campo('Exige folha?', sel('exigeFolha', opts([{ v: 'N', t: 'Não' }, { v: 'S', t: 'Sim (DP)' }], m.exigeFolha))) +
-      '<div class="field full"><label>Regimes aplicáveis <span class="req">*</span></label><div class="toolbar">' + LW.e.listas.regimes.map(function (r) { return '<label class="chip" style="cursor:pointer;padding:7px 12px"><input type="checkbox" name="rg" value="' + esc(r) + '"' + (m.regimes.indexOf(r) >= 0 ? ' checked' : '') + ' style="margin-right:6px">' + esc(r) + '</label>'; }).join('') + '</div></div>' +
+      '<div class="field full"><label>Regimes aplicáveis <span class="req">*</span></label><div class="toolbar">' + ['TODOS'].concat(LW.e.listas.regimes).map(function (r) { return '<label class="chip" style="cursor:pointer;padding:7px 12px"><input type="checkbox" name="rg" value="' + esc(r) + '"' + (m.regimes.indexOf(r) >= 0 ? ' checked' : '') + ' style="margin-right:6px">' + esc(r === 'TODOS' ? 'TODOS' : r === 'PF' ? 'PF (pessoa física)' : r) + '</label>'; }).join('') + '</div></div>' +
       campo('Dia do vencimento', inp('diaVencimento', m.diaVencimento, 'type="number" min="1" max="31" required')) +
       campo('Regra para feriado / fim de semana', sel('regraFeriado', opts([{ v: 'antecipa', t: 'Antecipa para o dia útil anterior' }, { v: 'posterga', t: 'Posterga para o próximo dia útil' }], m.regraFeriado))) +
-      campo('Meses após a competência', inp('mesesAposCompetencia', m.mesesAposCompetencia || 0, 'type="number" min="0" max="12"'), '', '0 = vence no mesmo mês da competência (como no sistema anterior).') +
+      '<div class="field"><label>Mês do vencimento</label><p class="hint" style="margin-top:6px">Sempre o mês seguinte ao da competência (M+1). Ex.: competência 11/2026 vence em 12/2026.</p></div>' +
       campo('Situação', sel('ativo', opts([{ v: 'S', t: 'Ativo — entra na geração' }, { v: 'N', t: 'Inativo' }], m.ativo || 'S'))) +
       campo('Portal de emissão', sel('portalEmissao', opts(portaisEmissao().map(function (p) { return { v: p.u, t: p.t }; }).concat(m.portalEmissao && !portaisEmissao().some(function (p) { return p.u === m.portalEmissao; }) ? [{ v: m.portalEmissao, t: m.portalEmissao }] : []), m.portalEmissao || '', 'Automático pelo nome' + (function () { const p = portalDoModelo(Object.assign({}, m, { portalEmissao: '' })); return p ? ' (' + p.t + ')' : ''; })())), 'full', 'Usado pelo botão Emitir da agenda.') + '</div>',
     salvar: 'Salvar modelo',
     onSalvar: function (d, f) {
       d.regimes = Array.from(f.querySelectorAll('[name=rg]:checked')).map(function (i) { return i.value; }); delete d.rg;
+      if (d.regimes.indexOf('TODOS') >= 0) d.regimes = ['TODOS'];
+      if (d.periodicidade === 'Mensal' || d.periodicidade === 'Eventual / Sob Demanda') d.mesesCompetencia = '';
       d.mesesCompetencia = String(d.mesesCompetencia || '').split(/[;,\s]+/).filter(String).join(';');
       return executar('modelos.salvar', d, 'Modelo salvo.');
     },
     extras: m.id ? '<button type="button" class="btn danger" data-del>' + ic('trash') + 'Excluir</button>' : '',
-    depois: function (f) { const b = f.querySelector('[data-del]'); if (b) b.addEventListener('click', async function () { if (await confirmar('Excluir modelo', 'Excluir "' + m.nome + '"? As obrigações já geradas continuam na agenda. Para só parar de gerar, marque como inativo.', 'Excluir', true)) executar('modelos.excluir', { id: m.id }, 'Modelo excluído.').catch(function () {}); }); }
+    depois: function (f) {
+      const per = function () { f.querySelector('.meses-venc').hidden = f.periodicidade.value === 'Mensal' || f.periodicidade.value === 'Eventual / Sob Demanda'; };
+      f.periodicidade.addEventListener('change', per); per();
+      const todos = f.querySelector('[name=rg][value=TODOS]');
+      const marcarTodos = function () { f.querySelectorAll('[name=rg]:not([value=TODOS])').forEach(function (x) { x.disabled = todos.checked; if (todos.checked) x.checked = false; }); };
+      todos.addEventListener('change', marcarTodos); marcarTodos();
+      const b = f.querySelector('[data-del]'); if (b) b.addEventListener('click', async function () { if (await confirmar('Excluir modelo', 'Excluir "' + m.nome + '"? As obrigações já geradas continuam na agenda. Para só parar de gerar, marque como inativo.', 'Excluir', true)) executar('modelos.excluir', { id: m.id }, 'Modelo excluído.').catch(function () {}); }); }
   });
 }
 
