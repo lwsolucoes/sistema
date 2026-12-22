@@ -361,6 +361,19 @@ td select.inline-status{border:1px solid var(--line);border-radius:99px;padding:
   .cards td.actions{justify-content:flex-end;flex-wrap:wrap;padding-top:10px}
   .cards td.actions::before{display:none}
 }
+tr.muted td{opacity:.6}
+label.chk{display:flex;gap:8px;align-items:center;font-weight:600;cursor:pointer}
+label.chk input{width:18px;height:18px;margin:0}
+.seg-sm button{padding:6px 12px;font-size:.88rem}
+tr.ag-grupo td{background:var(--surface-2)}
+tr.ag-grupo[aria-expanded="true"] td{border-bottom-color:transparent}
+.ag-nome{all:unset;cursor:pointer;display:inline-flex;gap:8px;align-items:baseline;font-weight:700;color:var(--fg)}
+.ag-nome:focus-visible{outline:2px solid var(--gold);outline-offset:3px;border-radius:4px}
+.ag-seta{color:var(--muted);width:1em;display:inline-block}
+.ag-resumo{max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+tr.ag-filho td.lead{padding-left:28px}
+.ag-recuo{font-size:1.1rem}
+@media (max-width:760px){.ag-resumo{white-space:normal}tr.ag-filho{margin-left:14px;border-left:3px solid var(--gold-soft)}tr.ag-filho td.lead{display:none}}
 table.qsa td input{width:100%;min-width:0}
 [hidden]{display:none!important}
 /* Calculadoras e simuladores */
@@ -1712,7 +1725,8 @@ function vFicha(pg) {
   const comAbertos = com.filter(function (x) { return x.status !== 'Concluído' && x.status !== 'Cancelado'; });
   const pend = (LW.e.pendenciasDocumentos || []).filter(function (x) { return x.idCliente === id && x.situacao !== 'Recebido'; });
   const blocos = fichaBlocos(id);
-  const abas = [['dados', 'Dados e endereço'], ['est', 'Estabelecimentos', est.length], ['pes', 'Pessoas', pes.length], ['atd', 'Atendimentos', atd.length],
+  const obr = (LW.e.obrigacoesCliente || []).filter(function (x) { return x.idCliente === id; });
+  const abas = [['dados', 'Dados e endereço'], ['obr', 'Obrigações', obr.filter(function (o) { return o.ativo !== 'N'; }).length], ['est', 'Estabelecimentos', est.length], ['pes', 'Pessoas', pes.length], ['atd', 'Atendimentos', atd.length],
     ['arq', 'Arquivo digital', docs.length + (pend.length ? ' · ' + pend.length + ' pend.' : '')], ['acesso', 'Acesso e certificado'], ['portais', 'Portais e serviços'], ['guias', 'Guias e obrigações'], ['cert', 'Certidões'], ['com', 'Compromissos', comAbertos.length]];
   const aba = fx.aba || 'dados';
   const kv = function (rot, v) { return '<div><dt>' + esc(rot) + '</dt><dd' + (v ? '>' + esc(v) : ' class="pend">não informado') + '</dd></div>'; };
@@ -1753,6 +1767,8 @@ function vFicha(pg) {
         return '<div class="item"><span class="dot info"></span><span class="who"><b>' + esc(x.assunto) + '</b><span>' + dataBR(x.data) + (x.hora ? ' ' + esc(x.hora) : '') + ' · ' + esc(x.canal || '') + (p ? ' · ' + esc(p.nome) : '') + (x.resumo ? ' — ' + esc(x.resumo) : '') + '</span></span>' +
           '<button type="button" class="btn sm" data-ed-atd="' + esc(x.id) + '">' + ic('edit') + '</button><button type="button" class="btn sm danger" data-ex-atd="' + esc(x.id) + '" aria-label="Excluir atendimento">' + ic('trash') + '</button></div>';
       }).join('') + '</div>' : vazio('Nenhum atendimento registrado.')) + '</section>';
+  } else if (aba === 'obr') {
+    corpo = painelObrigacoesCliente(c, obr);
   } else if (aba === 'arq') {
     corpo = tabelaArquivo(docs, true) + painelPendencias(id);
   } else if (aba === 'acesso') { corpo = '<section class="panel">' + blocos.dados + '</section>'; }
@@ -1779,9 +1795,93 @@ function vFicha(pg) {
   ligar(pg, '[data-ed-atd]', 'click', function (el) { modalAtendimento(atd.find(function (x) { return x.id === el.dataset.edAtd; })); });
   ligar(pg, '[data-ex-atd]', 'click', async function (el) { if (await confirmar('Excluir atendimento', 'O registro vai para o histórico.', 'Excluir', true)) executar('atendimentos.excluir', { id: el.dataset.exAtd }, 'Atendimento excluído.').catch(function () {}); });
   ligar(pg, '[data-novo-com]', 'click', function () { modalCompromisso({ idCliente: id }); });
-  ligarArquivo(pg, id); ligarCompromissos(pg);
+  ligarArquivo(pg, id); ligarCompromissos(pg); ligarObrigacoesCliente(pg, c, obr);
   if (aba === 'portais') carregarPortaisFicha(pg, c);
   if (blocos.ligar) blocos.ligar(pg);
+}
+/* ---------- Obrigações da empresa (V7) ---------- */
+/** Competência AAAA-MM somada de n meses. */
+function compMais(c, n) { const p = String(c).split('-').map(Number); return new Date(Date.UTC(p[0], p[1] - 1 + n, 1)).toISOString().slice(0, 7); }
+/** Situação do parcelamento na competência da tela: parcela, última parcela e se já terminou. */
+function parcelasTxt(o) {
+  if (o.tipo === 'Recorrente' || !o.totalParcelas) return '';
+  const n = Number(o.parcelaReferencia) + mesesEntreComp(o.competenciaReferencia, LW.comp);
+  const fim = compMais(o.competenciaReferencia, Number(o.totalParcelas) - Number(o.parcelaReferencia));
+  const situ = n > Number(o.totalParcelas) ? 'encerrado em ' + compBR(fim) : n < 1 ? 'começa em ' + compBR(compMais(o.competenciaReferencia, 1 - Number(o.parcelaReferencia))) : 'parcela ' + n + '/' + o.totalParcelas + ' em ' + compBR(LW.comp);
+  return situ + ' · última em ' + compBR(fim);
+}
+function mesesEntreComp(a, b) { const pa = String(a).split('-').map(Number), pb = String(b).split('-').map(Number); return (pb[0] - pa[0]) * 12 + (pb[1] - pa[1]); }
+function painelObrigacoesCliente(c, obr) {
+  const ordem = { 'Recorrente': 0, 'Parcelamento SISPAR': 1, 'Parcelamento convencional': 2 };
+  const lista = obr.slice().sort(function (a, b) { return (ordem[a.tipo] - ordem[b.tipo]) || nomeMod(a.idModelo).localeCompare(nomeMod(b.idModelo)); });
+  const aviso = c.status !== 'Ativa' ? 'Empresa ' + c.status.toLowerCase() + ': nada é gerado na agenda enquanto não estiver Ativa.' : c.mensalista === 'N' ? 'Empresa não mensalista: nada é gerado automaticamente na agenda.' : '';
+  return '<section class="panel"><div class="panel-head"><div><h2>Obrigações da empresa</h2><p class="sub">A agenda de cada competência é gerada só a partir desta lista: impostos recorrentes e parcelas dos parcelamentos.</p></div>' +
+    '<div class="row" style="gap:8px;flex-wrap:wrap"><button type="button" class="btn sm" data-obr-preencher>' + ic('spark') + 'Preencher pelo regime</button><button type="button" class="btn sm primary" data-obr-nova>' + ic('plus') + 'Adicionar</button></div></div>' +
+    (aviso ? '<div class="note" style="margin-bottom:12px">' + esc(aviso) + '</div>' : '') +
+    (lista.length ? '<div class="table-wrap cards"><table><thead><tr><th>Obrigação</th><th>Tipo</th><th>Parcelas</th><th>Vencimento</th><th>Situação</th><th><span class="sr">Ações</span></th></tr></thead><tbody>' + lista.map(function (o) {
+      const m = LW.ix.mod[o.idModelo] || {};
+      return '<tr' + (o.ativo === 'N' ? ' class="muted"' : '') + '><td class="lead"><div class="t">' + esc(nomeMod(o.idModelo)) + '</div><div class="s">' + esc([m.departamento, o.observacao].filter(Boolean).join(' · ')) + '</div></td>' +
+        '<td data-label="Tipo">' + pill(o.tipo, o.tipo === 'Recorrente' ? 'info' : 'warn') + '</td>' +
+        '<td data-label="Parcelas"><div class="s">' + esc(o.tipo === 'Recorrente' ? '—' : o.totalParcelas + ' parcelas · ' + parcelasTxt(o)) + '</div></td>' +
+        '<td data-label="Vencimento"><div class="s">dia ' + esc(m.diaVencimento || '—') + ' do mês seguinte' + (m.periodicidade && m.periodicidade !== 'Mensal' ? ' · ' + esc(m.periodicidade.toLowerCase()) : '') + (m.ativo === 'N' ? ' · modelo inativo' : '') + '</div></td>' +
+        '<td data-label="Situação">' + pill(o.ativo === 'N' ? 'Desativada' : 'Ativa', o.ativo === 'N' ? 'mute' : 'ok') + '</td>' +
+        '<td class="actions"><button type="button" class="btn sm" data-obr-ed="' + esc(o.id) + '">' + ic('edit') + 'Editar</button><button type="button" class="btn sm danger" data-obr-ex="' + esc(o.id) + '" aria-label="Excluir ' + esc(nomeMod(o.idModelo)) + '">' + ic('trash') + '</button></td></tr>';
+    }).join('') + '</tbody></table></div>' : vazio('Nenhuma obrigação cadastrada. Use "Preencher pelo regime" para trazer os impostos recorrentes ou "Adicionar" para um parcelamento.')) + '</section>';
+}
+function ligarObrigacoesCliente(pg, c, obr) {
+  ligar(pg, '[data-obr-nova]', 'click', function () { modalObrigacaoCliente({ idCliente: c.id }); });
+  ligar(pg, '[data-obr-ed]', 'click', function (el) { modalObrigacaoCliente(obr.find(function (o) { return o.id === el.dataset.obrEd; })); });
+  ligar(pg, '[data-obr-ex]', 'click', async function (el) {
+    const o = obr.find(function (x) { return x.id === el.dataset.obrEx; }); if (!o) return;
+    if (await confirmar('Excluir obrigação da empresa', 'Excluir "' + nomeMod(o.idModelo) + '" do cadastro de ' + nomeCli(c.id) + '? Ela deixa de ser gerada nas próximas competências. O que já está na agenda não muda. Para pausar sem excluir, use Editar → Desativada.', 'Excluir', true)) {
+      executar('obrigacoes.excluir', { id: o.id }, 'Obrigação excluída do cadastro.').catch(function () {});
+    }
+  });
+  ligar(pg, '[data-obr-preencher]', 'click', async function () {
+    if (!(await confirmar('Preencher pelo regime', 'Acrescenta os impostos recorrentes do regime ' + c.regime + (c.temFolha === 'S' ? ' (com folha)' : '') + ' que ainda não estão no cadastro desta empresa. Nada é apagado; parcelamentos são cadastrados à mão.', 'Preencher'))) return;
+    try {
+      const r = await api('obrigacoes.preencher', { idCliente: c.id });
+      toast(r.criadas ? r.criadas + ' obrigação(ões) acrescentada(s).' : 'Nada a acrescentar: a empresa já tem todos os recorrentes do regime.', 'ok');
+      await recarregar(); render();
+    } catch (e) { toast(e.message, 'bad'); }
+  });
+}
+function modalObrigacaoCliente(o) {
+  o = o || {};
+  const mods = LW.e.modelos.filter(function (m) { return (m.ativo !== 'N' && m.periodicidade !== 'Eventual / Sob Demanda') || m.id === o.idModelo; })
+    .map(function (m) { return { v: m.id, t: m.nome + ' · ' + m.departamento }; });
+  const tipoDe = function (m) { const n = String(m && m.nome || ''); return /sispar/i.test(n) ? 'Parcelamento SISPAR' : /parcelamento/i.test(n) ? 'Parcelamento convencional' : 'Recorrente'; };
+  modal({
+    titulo: o.id ? 'Editar obrigação da empresa' : 'Nova obrigação da empresa', sub: nomeCli(o.idCliente),
+    corpo: '<input type="hidden" name="id" value="' + esc(o.id || '') + '"><input type="hidden" name="idCliente" value="' + esc(o.idCliente) + '"><div class="fields">' +
+      campo('Obrigação (modelo) <span class="req">*</span>', sel('idModelo', opts(mods, o.idModelo, 'Selecione'), 'required'), 'full', 'Vencimento, departamento e portal vêm do modelo. Para um parcelamento novo sem modelo, crie antes o modelo em Modelos de obrigações.') +
+      campo('Tipo <span class="req">*</span>', sel('tipo', opts(LW.e.listas.tiposObrigacao || ['Recorrente', 'Parcelamento SISPAR', 'Parcelamento convencional'], o.tipo || 'Recorrente'), 'required')) +
+      campo('Situação', sel('ativo', opts([{ v: 'S', t: 'Ativa — gera na agenda' }, { v: 'N', t: 'Desativada — não gera' }], o.ativo === 'N' ? 'N' : 'S'))) +
+      '<div class="field full" data-parc><div class="fields" style="margin:0">' +
+        campo('Total de parcelas <span class="req">*</span>', inp('totalParcelas', o.totalParcelas, 'type="number" min="1" max="999" inputmode="numeric"')) +
+        campo('Parcela atual <span class="req">*</span>', inp('parcelaReferencia', o.parcelaReferencia, 'type="number" min="1" max="999" inputmode="numeric"'), '', 'Número da parcela na competência ao lado.') +
+        campo('Na competência <span class="req">*</span>', inp('competenciaReferencia', o.competenciaReferencia || LW.comp, 'type="month"')) +
+      '</div><p class="hint" data-parc-info style="margin:4px 0 0"></p></div>' +
+      campo('Observação', inp('observacao', o.observacao, 'maxlength="300" placeholder="Ex.: nº do parcelamento, acordo 1"'), 'full') + '</div>',
+    salvar: 'Salvar',
+    onSalvar: function (d) {
+      if (d.tipo === 'Recorrente') { d.totalParcelas = ''; d.parcelaReferencia = ''; d.competenciaReferencia = ''; }
+      return executar('obrigacoes.salvar', d, o.id ? 'Obrigação atualizada.' : 'Obrigação cadastrada na empresa.');
+    },
+    depois: function (f) {
+      const bloco = f.querySelector('[data-parc]'), info = f.querySelector('[data-parc-info]');
+      const atualizar = function () {
+        const parc = f.tipo.value !== 'Recorrente';
+        bloco.hidden = !parc;
+        ['totalParcelas', 'parcelaReferencia', 'competenciaReferencia'].forEach(function (k) { f[k].required = parc; });
+        const t = Number(f.totalParcelas.value), p = Number(f.parcelaReferencia.value), c = f.competenciaReferencia.value;
+        info.textContent = parc && t && p && /^\d{4}-\d{2}$/.test(c) ? (p > t ? 'A parcela atual não pode passar do total.' : 'Última parcela (' + t + '/' + t + ') na competência ' + compBR(compMais(c, t - p)) + '.') : '';
+      };
+      f.idModelo.addEventListener('change', function () { if (!o.id) f.tipo.value = tipoDe(LW.ix.mod[f.idModelo.value]); atualizar(); });
+      ['tipo', 'totalParcelas', 'parcelaReferencia', 'competenciaReferencia'].forEach(function (k) { f[k].addEventListener('input', atualizar); f[k].addEventListener('change', atualizar); });
+      atualizar();
+    }
+  });
 }
 function modalEstab(x) {
   x = x || {};
@@ -3339,6 +3439,48 @@ document.addEventListener('click', function (ev) {
 });
 document.addEventListener('click', function (ev) { const b = ev.target.closest('[data-calc]'); if (!b) return; LW.calc = LW.calc || { aba: 'holerite', valores: {}, res: {}, P: null }; LW.calc.aba = b.dataset.calc; ir('calculadoras'); });
 document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') fecharModal(); });
+/*
+ * Campos de data e mês digitados (22/12/2026): o Chrome dispara "change"/"input" a cada dígito do ano
+ * (2 → 0002, 20 → 0020...). Telas que se redesenham ao mudar a data recriavam o campo e o ano não passava
+ * do primeiro dígito. Aqui o evento só segue com o ano completo (1900–2100); e o ano fica limitado a 4 dígitos.
+ */
+function anoDataIncompleto(el) {
+  if (!el || (el.type !== 'date' && el.type !== 'month') || !el.value) return false;
+  const ano = Number(String(el.value).slice(0, 4));
+  return !(ano >= 1900 && ano <= 2100);
+}
+function campoData(el) { return !!el && (el.type === 'date' || el.type === 'month'); }
+['change', 'input'].forEach(function (tipo) {
+  document.addEventListener(tipo, function (ev) {
+    const el = ev.target;
+    if (anoDataIncompleto(el)) { ev.stopImmediatePropagation(); return; }
+    // Campo que já tinha data: ao redigitar dia/mês/ano pelo teclado, cada parte gera um "change".
+    // A tela só é atualizada ao sair do campo (ou Enter), para não perder o foco no meio da digitação.
+    if (tipo === 'change' && campoData(el) && el.__tinhaValor && el.__digitando && document.activeElement === el && !el.__reenvio) {
+      el.__pendente = true; ev.stopImmediatePropagation();
+    }
+  }, true);
+});
+document.addEventListener('keydown', function (ev) {
+  const el = ev.target; if (!campoData(el)) return;
+  if (ev.key === 'Enter' && el.__pendente) { el.blur(); return; }
+  if (/^[0-9]$/.test(ev.key) || ev.key === 'Backspace' || ev.key === 'Delete' || ev.key === 'ArrowUp' || ev.key === 'ArrowDown') el.__digitando = true;
+}, true);
+document.addEventListener('focusout', function (ev) {
+  const el = ev.target; if (!campoData(el)) return;
+  el.__digitando = false;
+  if (!el.__pendente) return;
+  el.__pendente = false;
+  if (anoDataIncompleto(el)) return;
+  el.__reenvio = true;
+  try { el.dispatchEvent(new Event('change', { bubbles: true })); } finally { el.__reenvio = false; }
+}, true);
+document.addEventListener('focusin', function (ev) {
+  const el = ev.target;
+  if (campoData(el)) { el.__tinhaValor = !!el.value; el.__digitando = false; el.__pendente = false; }
+  if (el && el.type === 'date' && !el.max) el.max = '2100-12-31';
+  if (el && el.type === 'month' && !el.max) el.max = '2100-12';
+}, true);
 document.addEventListener('change', function (ev) { if (ev.target.id === 'comp' && ev.target.value) { LW.comp = ev.target.value; render(); } });
 
 function render() {
@@ -3655,7 +3797,7 @@ function modalGerarCompetencia() {
   modal({
     titulo: 'Gerar nova competência',
     corpo: '<div class="fields">' + campo('Competência <span class="req">*</span>', inp('competencia', LW.comp, 'type="month" required'), 'full',
-      'Gera todas as obrigações dos modelos ativos para cada cliente ativo e mensalista, pelo regime e pela folha. Os vencimentos caem no mês seguinte (M+1). Modelos eventuais/sob demanda não entram. O que já existe (ou foi excluído) não é criado de novo.') +
+      'Gera as obrigações cadastradas em cada empresa ativa e mensalista (aba Obrigações da ficha): impostos recorrentes e parcelas dos parcelamentos. Os vencimentos caem no mês seguinte (M+1). O que já existe (ou foi excluído) não é criado de novo.') +
       '<p class="small muted" data-venc-info style="margin:0"></p></div>',
     salvar: 'Gerar',
     onSalvar: async function (d) {
@@ -3673,41 +3815,83 @@ function modalGerarCompetencia() {
     }
   });
 }
+/** Texto da parcela ("Parcela 13/60") quando a linha é de parcelamento. */
+function parcelaTxt(a) { return a.parcelaTotal ? 'Parcela ' + a.parcelaNumero + '/' + a.parcelaTotal : ''; }
+const ORDEM_SEM = { vermelho: 0, amarelo: 1, azul: 2, verde: 3 };
+/** Uma linha da agenda. filho = linha dentro do grupo da empresa (sem repetir o nome). */
+function linhaAgenda(a, filho) {
+  const s = SEM[semaforo(a)], m = LW.ix.mod[a.idModelo];
+  return '<tr' + (filho ? ' class="ag-filho" data-filho="' + esc(a.idCliente) + '"' : '') + '><td class="lead">' + (filho ? '<div class="s ag-recuo" aria-hidden="true">↳</div>' : '<div class="t">' + esc(nomeCli(a.idCliente)) + '</div>') + '</td>' +
+    '<td data-label="Obrigação"><div>' + esc(nomeMod(a.idModelo)) + '</div><div class="s">' + esc([m ? m.departamento : '', parcelaTxt(a)].filter(String).join(' · ')) + '</div></td>' +
+    '<td data-label="Vencimento"><div class="num">' + dataBR(a.dataVencimento) + '</div><div class="s">' + (a.status === 'Concluído' ? 'concluída ' + dataBR(a.dataConclusao) : quando(a.dataVencimento)) + '</div></td>' +
+    '<td data-label="Semáforo">' + pill(a.status === 'Guia emitida' ? 'Guia emitida' : s[1], s[0]) + '</td>' +
+    '<td data-label="Status"><div class="inline" style="gap:6px;flex-wrap:nowrap"><select class="inline-status" data-status="' + esc(a.id) + '" aria-label="Status">' + opts(LW.e.listas.statusAgenda, a.status) + '</select>' +
+      '<button type="button" class="btn sm danger" data-excluir-ag="' + esc(a.id) + '" title="Excluir esta obrigação" aria-label="Excluir ' + esc(nomeMod(a.idModelo) + ' de ' + nomeCli(a.idCliente)) + '">' + ic('trash') + '</button></div></td>' +
+    '<td data-label="Guia / protocolo"><div class="s">' + esc(a.protocolo || '') + '</div>' + (a.idDocumento ? linkDoc(a.idDocumento, 'Guia') : '') + '</td>' +
+    '<td class="actions">' + (a.status !== 'Concluído' && a.status !== 'Não se aplica' && !a.idDocumento ? (function () { const p = portalDoModelo(m); return p ? btnEmitir(p.u, LW.ix.cli[a.idCliente]) : ''; })() : '') +
+    (a.idDocumento && ['Guia emitida', 'Concluído', 'Não se aplica'].indexOf(a.status) < 0 ? '<button type="button" class="btn sm" data-emitida="' + esc(a.id) + '" title="Confirmar pela guia anexada">' + ic('check') + 'Guia emitida</button>' : '') +
+    '<button type="button" class="btn sm" data-editar="' + esc(a.id) + '">' + ic('edit') + 'Abrir</button>' + (a.idDocumento ? '<button type="button" class="btn sm primary" data-enviar="' + esc(a.id) + '" aria-label="Enviar ao cliente">' + ic('send') + '</button>' : '') + '</td></tr>';
+}
+/** Linha principal da empresa na visão agrupada: quantas obrigações, próximo vencimento, pior semáforo e situação. */
+function linhaGrupoAgenda(id, itens, aberto) {
+  const pior = itens.reduce(function (p, a) { const x = semaforo(a); return ORDEM_SEM[x] < ORDEM_SEM[p] ? x : p; }, 'verde');
+  const abertas = itens.filter(function (a) { return semaforo(a) !== 'verde'; });
+  const prox = (abertas.length ? abertas : itens).map(function (a) { return a.dataVencimento; }).sort()[0];
+  const parc = itens.filter(function (a) { return a.parcelaTotal; }).length;
+  const s = SEM[pior];
+  const nomes = itens.map(function (a) { return nomeMod(a.idModelo) + (a.parcelaTotal ? ' (' + a.parcelaNumero + '/' + a.parcelaTotal + ')' : ''); }).join(' · ');
+  return '<tr class="ag-grupo" data-grupo="' + esc(id) + '" aria-expanded="' + aberto + '"><td class="lead"><button type="button" class="ag-nome" data-abrir-grupo="' + esc(id) + '" aria-expanded="' + aberto + '"><span class="ag-seta" aria-hidden="true">' + (aberto ? '▾' : '▸') + '</span><span class="t">' + esc(nomeCli(id)) + '</span></button></td>' +
+    '<td data-label="Obrigações"><div>' + itens.length + ' obrigaç' + (itens.length === 1 ? 'ão' : 'ões') + (parc ? ' · ' + parc + ' parcelamento' + (parc === 1 ? '' : 's') : '') + '</div><div class="s ag-resumo">' + esc(nomes) + '</div></td>' +
+    '<td data-label="Próximo vencimento"><div class="num">' + dataBR(prox) + '</div><div class="s">' + (abertas.length ? quando(prox) : 'todas concluídas') + '</div></td>' +
+    '<td data-label="Semáforo">' + pill(s[1], s[0]) + '</td>' +
+    '<td data-label="Situação" colspan="2"><div class="s">' + abertas.length + ' em aberto · ' + (itens.length - abertas.length) + ' concluída' + (itens.length - abertas.length === 1 ? '' : 's') + '</div></td>' +
+    '<td class="actions"><button type="button" class="btn sm" data-abrir-grupo="' + esc(id) + '" aria-expanded="' + aberto + '">' + (aberto ? 'Fechar' : 'Ver obrigações') + '</button></td></tr>';
+}
 function vAgenda(pg) {
-  const f = LW.f.ag = LW.f.ag || { cli: '', dep: '', st: '', sem: '' };
+  const f = LW.f.ag = LW.f.ag || { cli: '', dep: '', st: '', sem: '', vis: 'empresa', abertos: {} };
+  if (!f.vis) f.vis = 'empresa';
+  if (!f.abertos) f.abertos = {};
   const lista = LW.e.agenda.filter(function (a) {
     const m = LW.ix.mod[a.idModelo];
     return a.competencia === LW.comp && LW.ix.cli[a.idCliente] && (!f.cli || a.idCliente === f.cli) && (!f.dep || (m && (m.departamento === f.dep || m.departamento === 'TODOS'))) && (!f.st || a.status === f.st) && (!f.sem || semaforo(a) === f.sem);
   }).sort(function (a, b) { return a.dataVencimento < b.dataVencimento ? -1 : a.dataVencimento > b.dataVencimento ? 1 : nomeCli(a.idCliente).localeCompare(nomeCli(b.idCliente)); });
   const todas = LW.e.agenda.filter(function (a) { return a.competencia === LW.comp && LW.ix.cli[a.idCliente]; });
   const cont = { vermelho: 0, amarelo: 0, azul: 0, verde: 0 }; todas.forEach(function (a) { cont[semaforo(a)]++; });
-  pg.innerHTML = cabecalho('Agenda de obrigações', 'Competência ' + compBR(LW.comp) + ' · vencimentos em ' + compBR(compSeguinte(LW.comp)) + '. Gerada para clientes ativos e mensalistas, por regime e folha, com ajuste de feriados e dias úteis.',
-    '<button type="button" class="btn gold" data-acao="gerar">' + ic('spark') + 'Gerar nova competência' + '</button><button type="button" class="btn primary" data-acao="nova">' + ic('plus') + 'Nova tarefa</button>') +
+  // Agrupamento por empresa: pior semáforo primeiro, depois o próximo vencimento e o nome.
+  const grupos = {};
+  lista.forEach(function (a) { (grupos[a.idCliente] = grupos[a.idCliente] || []).push(a); });
+  const ids = Object.keys(grupos).sort(function (x, y) {
+    const sx = Math.min.apply(null, grupos[x].map(function (a) { return ORDEM_SEM[semaforo(a)]; }));
+    const sy = Math.min.apply(null, grupos[y].map(function (a) { return ORDEM_SEM[semaforo(a)]; }));
+    if (sx !== sy) return sx - sy;
+    const vx = grupos[x][0].dataVencimento, vy = grupos[y][0].dataVencimento;
+    return vx < vy ? -1 : vx > vy ? 1 : nomeCli(x).localeCompare(nomeCli(y));
+  });
+  const porEmpresa = f.vis === 'empresa';
+  const corpo = porEmpresa
+    ? ids.map(function (id) { const ab = !!f.abertos[id] || !!f.cli; return linhaGrupoAgenda(id, grupos[id], ab) + (ab ? grupos[id].map(function (a) { return linhaAgenda(a, true); }).join('') : ''); }).join('')
+    : lista.map(function (a) { return linhaAgenda(a, false); }).join('');
+  pg.innerHTML = cabecalho('Agenda de obrigações', 'Competência ' + compBR(LW.comp) + ' · vencimentos em ' + compBR(compSeguinte(LW.comp)) + '. Gerada pelas obrigações cadastradas em cada empresa (ativas e mensalistas), com ajuste de feriados e dias úteis.',
+    '<button type="button" class="btn gold" data-acao="gerar">' + ic('spark') + 'Gerar nova competência' + '</button><button type="button" class="btn" data-acao="reaplicar">' + ic('check') + 'Reaplicar cadastro</button><button type="button" class="btn primary" data-acao="nova">' + ic('plus') + 'Nova tarefa</button>') +
     '<div class="seg" role="group" aria-label="Semáforo">' + [['', 'Todas', todas.length], ['vermelho', 'Atrasadas', cont.vermelho], ['amarelo', 'Atenção', cont.amarelo], ['azul', 'No prazo', cont.azul], ['verde', 'Concluídas ou emitidas', cont.verde]].map(function (s) {
       return '<button type="button" data-sem="' + s[0] + '" aria-pressed="' + (f.sem === s[0]) + '">' + s[1] + '<span class="n">' + s[2] + '</span></button>';
     }).join('') + '</div>' +
-    '<div class="toolbar"><select id="f-cli" aria-label="Empresa">' + optsClientes(f.cli, 'Todas as empresas') + '</select>' +
+    '<div class="toolbar"><div class="seg seg-sm" role="group" aria-label="Visão da agenda"><button type="button" data-vis="empresa" aria-pressed="' + porEmpresa + '">Por empresa<span class="n">' + ids.length + '</span></button><button type="button" data-vis="lista" aria-pressed="' + !porEmpresa + '">Por obrigação<span class="n">' + lista.length + '</span></button></div>' +
+    '<select id="f-cli" aria-label="Empresa">' + optsClientes(f.cli, 'Todas as empresas') + '</select>' +
     '<select id="f-dep" aria-label="Departamento">' + opts(LW.e.listas.departamentos, f.dep, 'Todos os departamentos') + '</select>' +
-    '<select id="f-st" aria-label="Status">' + opts(LW.e.listas.statusAgenda, f.st, 'Todos os status') + '</select></div>' +
-    (lista.length ? '<div class="table-wrap cards"><table><thead><tr><th>Empresa</th><th>Obrigação</th><th>Vencimento</th><th>Semáforo</th><th>Status</th><th>Guia / protocolo</th><th><span class="sr">Ações</span></th></tr></thead><tbody>' +
-      lista.map(function (a) {
-        const s = SEM[semaforo(a)], m = LW.ix.mod[a.idModelo];
-        return '<tr><td class="lead"><div class="t">' + esc(nomeCli(a.idCliente)) + '</div></td>' +
-          '<td data-label="Obrigação"><div>' + esc(nomeMod(a.idModelo)) + '</div><div class="s">' + esc(m ? m.departamento : '') + '</div></td>' +
-          '<td data-label="Vencimento"><div class="num">' + dataBR(a.dataVencimento) + '</div><div class="s">' + (a.status === 'Concluído' ? 'concluída ' + dataBR(a.dataConclusao) : quando(a.dataVencimento)) + '</div></td>' +
-          '<td data-label="Semáforo">' + pill(a.status === 'Guia emitida' ? 'Guia emitida' : s[1], s[0]) + '</td>' +
-          '<td data-label="Status"><div class="inline" style="gap:6px;flex-wrap:nowrap"><select class="inline-status" data-status="' + esc(a.id) + '" aria-label="Status">' + opts(LW.e.listas.statusAgenda, a.status) + '</select>' +
-            '<button type="button" class="btn sm danger" data-excluir-ag="' + esc(a.id) + '" title="Excluir esta obrigação" aria-label="Excluir ' + esc(nomeMod(a.idModelo) + ' de ' + nomeCli(a.idCliente)) + '">' + ic('trash') + '</button></div></td>' +
-          '<td data-label="Guia / protocolo"><div class="s">' + esc(a.protocolo || '') + '</div>' + (a.idDocumento ? linkDoc(a.idDocumento, 'Guia') : '') + '</td>' +
-          '<td class="actions">' + (a.status !== 'Concluído' && a.status !== 'Não se aplica' && !a.idDocumento ? (function () { const p = portalDoModelo(m); return p ? btnEmitir(p.u, LW.ix.cli[a.idCliente]) : ''; })() : '') +
-          (a.idDocumento && ['Guia emitida', 'Concluído', 'Não se aplica'].indexOf(a.status) < 0 ? '<button type="button" class="btn sm" data-emitida="' + esc(a.id) + '" title="Confirmar pela guia anexada">' + ic('check') + 'Guia emitida</button>' : '') +
-          '<button type="button" class="btn sm" data-editar="' + esc(a.id) + '">' + ic('edit') + 'Abrir</button>' + (a.idDocumento ? '<button type="button" class="btn sm primary" data-enviar="' + esc(a.id) + '" aria-label="Enviar ao cliente">' + ic('send') + '</button>' : '') + '</td></tr>';
-      }).join('') + '</tbody></table></div>' : '<div class="panel">' + vazio(todas.length ? 'Nenhuma obrigação com esses filtros.' : 'Nenhuma obrigação para ' + compBR(LW.comp) + '. Use "Gerar nova competência" para criar a agenda a partir dos modelos.') + '</div>');
+    '<select id="f-st" aria-label="Status">' + opts(LW.e.listas.statusAgenda, f.st, 'Todos os status') + '</select>' +
+    (porEmpresa && ids.length ? '<button type="button" class="btn sm" data-todos-grupos="' + (ids.every(function (id) { return f.abertos[id]; }) ? 'fechar' : 'abrir') + '">' + (ids.every(function (id) { return f.abertos[id]; }) ? 'Recolher todas' : 'Expandir todas') + '</button>' : '') + '</div>' +
+    (lista.length ? '<div class="table-wrap cards"><table class="ag-tabela"><thead><tr><th>Empresa</th><th>Obrigação</th><th>Vencimento</th><th>Semáforo</th><th>Status</th><th>Guia / protocolo</th><th><span class="sr">Ações</span></th></tr></thead><tbody>' +
+      corpo + '</tbody></table></div>' : '<div class="panel">' + vazio(todas.length ? 'Nenhuma obrigação com esses filtros.' : 'Nenhuma obrigação para ' + compBR(LW.comp) + '. Use "Gerar nova competência" para criar a agenda a partir das obrigações cadastradas nas empresas.') + '</div>');
   ligar(pg, '[data-sem]', 'click', function (el) { f.sem = el.dataset.sem; vAgenda(pg); });
+  ligar(pg, '[data-vis]', 'click', function (el) { f.vis = el.dataset.vis; vAgenda(pg); });
+  ligar(pg, '[data-abrir-grupo]', 'click', function (el) { const id = el.dataset.abrirGrupo; f.abertos[id] = !f.abertos[id]; vAgenda(pg); });
+  ligar(pg, '[data-todos-grupos]', 'click', function (el) { const abrir = el.dataset.todosGrupos === 'abrir'; ids.forEach(function (id) { f.abertos[id] = abrir; }); vAgenda(pg); });
   ligar(pg, '#f-cli', 'change', function (el) { f.cli = el.value; vAgenda(pg); });
   ligar(pg, '#f-dep', 'change', function (el) { f.dep = el.value; vAgenda(pg); });
   ligar(pg, '#f-st', 'change', function (el) { f.st = el.value; vAgenda(pg); });
   ligar(pg, '[data-acao=gerar]', 'click', function () { modalGerarCompetencia(); });
+  ligar(pg, '[data-acao=reaplicar]', 'click', function () { modalReaplicar(); });
   ligar(pg, '[data-excluir-ag]', 'click', async function (el) {
     const a = LW.e.agenda.find(function (x) { return x.id === el.dataset.excluirAg; }); if (!a) return;
     if (await confirmar('Excluir obrigação', 'Excluir "' + nomeMod(a.idModelo) + '" de ' + nomeCli(a.idCliente) + ' (competência ' + compBR(a.competencia) + ')? Ela sai da agenda e não volta ao gerar a competência de novo. O registro fica no histórico.', 'Excluir', true)) {
@@ -3725,6 +3909,25 @@ function vAgenda(pg) {
     if (el.value === 'Guia emitida' && reg && !reg.idDocumento) { toast('Anexe o PDF da guia (botão Abrir) antes de marcar "Guia emitida".', 'bad'); el.value = reg.status; return; }
     const d = { id: el.dataset.status, status: el.value };
     executar('agenda.status', d, 'Status atualizado.').catch(function () {});
+  });
+}
+/** Reaplicar cadastro: prévia do que sai da competência e confirmação. */
+async function modalReaplicar() {
+  let r;
+  try { r = await api('agenda.reaplicar', { competencia: LW.comp }); } catch (e) { toast(e.message, 'bad'); return; }
+  const itens = r.excluir.slice().sort(function (a, b) { return nomeCli(a.idCliente).localeCompare(nomeCli(b.idCliente)); });
+  modal({
+    titulo: 'Reaplicar cadastro · ' + compBR(r.competencia),
+    corpo: '<p class="small">Confere a agenda desta competência com as obrigações cadastradas em cada empresa. Saem só as obrigações <b>geradas automaticamente, pendentes e sem guia</b> que a empresa não tem no cadastro (exclusão lógica, fica no histórico). Concluídas, em andamento e lançadas à mão ficam.</p>' +
+      (itens.length ? '<p><b>' + itens.length + ' obrigação(ões) serão excluídas:</b></p><div class="list" style="max-height:320px;overflow:auto">' + itens.map(function (a) {
+        return '<div class="item"><span class="dot warn"></span><span class="who"><b>' + esc(nomeCli(a.idCliente)) + '</b><span>' + esc(nomeMod(a.idModelo)) + ' · vence ' + dataBR(a.dataVencimento) + '</span></span></div>';
+      }).join('') + '</div>' : '<div class="note">Nada a excluir: a agenda desta competência já bate com o cadastro das empresas.</div>') +
+      (r.completar ? '<p class="small muted" style="margin-top:10px">' + r.completar + ' obrigação(ões) que ficam serão ligadas ao cadastro (com o número da parcela, quando houver).</p>' : ''),
+    salvar: itens.length || r.completar ? 'Reaplicar' : 'Fechar',
+    onSalvar: async function () {
+      if (!itens.length && !r.completar) return;
+      await executar('agenda.reaplicar', { competencia: r.competencia, confirmar: true }, itens.length + ' obrigação(ões) excluída(s) da competência ' + compBR(r.competencia) + '.');
+    }
   });
 }
 function modalAgenda(a) {
@@ -4084,6 +4287,7 @@ function modalModelo(m) {
       campo('Dia do vencimento', inp('diaVencimento', m.diaVencimento, 'type="number" min="1" max="31" required')) +
       campo('Regra para feriado / fim de semana', sel('regraFeriado', opts([{ v: 'antecipa', t: 'Antecipa para o dia útil anterior' }, { v: 'posterga', t: 'Posterga para o próximo dia útil' }], m.regraFeriado))) +
       '<div class="field"><label>Mês do vencimento</label><p class="hint" style="margin-top:6px">Sempre o mês seguinte ao da competência (M+1). Ex.: competência 11/2026 vence em 12/2026.</p></div>' +
+      '<div class="field full"><label class="chk"><input type="checkbox" name="aplicarEmpresas" value="S"' + (m.id ? '' : ' checked') + '> Incluir nas empresas do regime</label><p class="hint">Acrescenta este modelo, como recorrente, às empresas do(s) regime(s) marcados (e com folha, se exigido) que ainda não o têm. Não vale para parcelamentos nem eventuais: esses são cadastrados na ficha de cada empresa.</p></div>' +
       campo('Situação', sel('ativo', opts([{ v: 'S', t: 'Ativo — entra na geração' }, { v: 'N', t: 'Inativo' }], m.ativo || 'S'))) +
       campo('Portal de emissão', sel('portalEmissao', opts(portaisEmissao().map(function (p) { return { v: p.u, t: p.t }; }).concat(m.portalEmissao && !portaisEmissao().some(function (p) { return p.u === m.portalEmissao; }) ? [{ v: m.portalEmissao, t: m.portalEmissao }] : []), m.portalEmissao || '', 'Automático pelo nome' + (function () { const p = portalDoModelo(Object.assign({}, m, { portalEmissao: '' })); return p ? ' (' + p.t + ')' : ''; })())), 'full', 'Usado pelo botão Emitir da agenda.') + '</div>',
     salvar: 'Salvar modelo',
@@ -4092,7 +4296,8 @@ function modalModelo(m) {
       if (d.regimes.indexOf('TODOS') >= 0) d.regimes = ['TODOS'];
       if (d.periodicidade === 'Mensal' || d.periodicidade === 'Eventual / Sob Demanda') d.mesesCompetencia = '';
       d.mesesCompetencia = String(d.mesesCompetencia || '').split(/[;,\s]+/).filter(String).join(';');
-      return executar('modelos.salvar', d, 'Modelo salvo.');
+      if (d.aplicarEmpresas !== 'S') delete d.aplicarEmpresas;
+      return executar('modelos.salvar', d, '').then(function (r) { toast('Modelo salvo' + (r && r.empresasIncluidas ? ' e incluído em ' + r.empresasIncluidas + ' empresa(s).' : '.'), 'ok'); return r; });
     },
     extras: m.id ? '<button type="button" class="btn danger" data-del>' + ic('trash') + 'Excluir</button>' : '',
     depois: function (f) {
